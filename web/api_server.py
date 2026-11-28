@@ -25,7 +25,6 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(HERE))
 
 import core          # noqa: E402
-import structure     # noqa: E402
 import tick_feed     # noqa: E402
 from store import STORE  # noqa: E402
 
@@ -46,30 +45,13 @@ def get_snapshot(tf: int) -> dict:
     return payload
 
 
-def structure_payload():
-    samples = STORE.fetch("oi_samples", filters={"day": core.today_str()}, order="ts.asc")
-    obs = []
-    for i, s in enumerate(samples):
-        prev = samples[i - 1] if i else {}
-        obs.append({"ts": s.get("ts"), "price": s.get("spot"),
-                    "oi": s.get("total_oi"), "price_prev": prev.get("spot"),
-                    "oi_prev": prev.get("total_oi"), "tf": "30s"})
-    return {"as_of": core.today_str(),
-            "single": structure.analyze(obs, tf="30s"),
-            "timeframes": structure.multi_timeframe(obs)}
-
-
 def bootstrap_payload():
-    all_tf = (0, 1) + core.TFS
-    snap = get_snapshot(3)
-    return {
-        "snapshot": snap,
-        "bars": {core._tf_key(tf): core.today_bars(tf) for tf in all_tf},
-        "rows_by_tf": {core._tf_key(tf): core.today_rows(tf) for tf in all_tf},
-        "indicators": {core._tf_key(tf): core.indicators(tf) for tf in all_tf},
-        "structure": structure_payload(),
-        "static": {k: snap.get(k) for k in ("breadth", "stocks", "sectors", "global")},
-    }
+    cached = STORE.get_cache("bootstrap")
+    if cached and cached.get("snapshot"):
+        return cached
+    payload = core.bootstrap_payload()
+    STORE.set_cache("bootstrap", payload)
+    return payload
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -143,10 +125,18 @@ class Handler(SimpleHTTPRequestHandler):
     def _health_obj(self):
         last = tick_feed.latest()
         age = (time.time() - float(last["ts"])) if last.get("ts") else None
+        writer = STORE.get_cache("writer_status") or {}
+        writer_age = (time.time() - float(writer["ts"])) if writer.get("ts") else None
+        snap_age = (time.time() - float(writer["snap_ts"])) if writer.get("snap_ts") else None
         return {"ok": True, "market_open": core.market_open(),
                 "tick_age_s": int(age) if age is not None else None,
                 "tick_feed": bool(last.get("ltp")),
-                "supabase": "connected" if __import__("store").STORE.enabled else "local",
+                "stale": bool(core.market_open() and (age is None or age > 60)),
+                "writer_age_s": int(writer_age) if writer_age is not None else None,
+                "writer_alive": writer_age is not None and writer_age < 60,
+                "snapshot_age_s": int(snap_age) if snap_age is not None else None,
+                "subscribers": tick_feed.subscriber_count(),
+                "supabase": "connected" if STORE.enabled else "local",
                 "source": "TODAY · LIVE" if (last.get("ltp") and core.market_open()) else "NO DATA"}
 
     def do_HEAD(self):
@@ -189,7 +179,7 @@ class Handler(SimpleHTTPRequestHandler):
             self._json(bootstrap_payload())
             return
         if u.path == "/api/structure":
-            self._json(structure_payload())
+            self._json(core.structure_payload())
             return
         if u.path == "/api/bars":
             q = parse_qs(u.query)

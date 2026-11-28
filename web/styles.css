@@ -330,3 +330,51 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
 
 #heroChart{overflow:hidden}
 
+
+/* ---------- mobile-native layout ---------- */
+.mobile-only,.sheet-handle{display:none}
+@media (max-width:600px){
+  html,body{overflow:auto}
+  .page{height:auto;min-height:100dvh}
+  .topbar{height:48px;flex:0 0 48px;padding:0 10px}
+  .brand{font-size:11px}
+  .topline{gap:6px}
+  .topline .font-ctrl,#expiry{display:none}
+  .mobile-only{display:flex}
+  .mobile-font{display:flex;gap:4px;align-items:center}
+  .mobile-font button{width:30px;height:30px;border-radius:8px;border:1px solid var(--border);
+    background:var(--subtle);color:var(--text-2);font-size:14px}
+  .mobile-font span{min-width:38px;text-align:center;font:600 10px/1 'JetBrains Mono',monospace}
+  .shell{display:flex;flex-direction:column;padding:8px;gap:8px}
+  .left{width:100%;overflow:visible}
+  .hero{min-height:52vh;padding:10px}
+  .hero-head{gap:6px}
+  #spot{font-size:32px}
+  .kpi{display:flex;justify-content:flex-start;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+  .k{flex:0 0 80px;scroll-snap-align:start}
+  .siggrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .chart{height:80px}
+  #heroChart{touch-action:none}
+  #rightSheet{position:fixed;left:0;right:0;bottom:0;z-index:50;max-height:72vh;
+    background:var(--bg);border-top:1px solid var(--border);border-radius:16px 16px 0 0;
+    padding:6px 8px 10px;overflow-y:auto;transform:translateY(calc(100% - 44px));
+    transition:transform .22s ease}
+  #rightSheet.open{transform:translateY(0)}
+  .sheet-handle{display:block;width:100%;height:40px;border:none;background:transparent;
+    color:var(--text);font:600 11px/1 'JetBrains Mono',monospace;letter-spacing:.08em}
+  .dock{left:6px;right:6px;bottom:6px;justify-content:space-between;z-index:55}
+  .dock-btn{flex:1;min-height:38px;font-size:10px}
+  .settings-panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:82vh;
+    border-radius:16px 16px 0 0}
+  .ind-panel{position:fixed;left:0;right:0;top:auto;bottom:0;width:auto;max-height:60vh;
+    border-radius:16px 16px 0 0}
+  .color-picker{left:8px!important;right:8px!important;top:auto!important;bottom:8px!important;
+    width:auto!important;max-width:none}
+  .set-row{min-height:34px}
+}
+@media (max-width:600px){
+  .topbar{position:sticky;top:0;z-index:60}
+  .hero-meta{display:none}
+  .hero{min-height:46vh}
+}
+@media (max-width:600px){ .kpi{flex-wrap:nowrap} }

@@ -7,6 +7,7 @@ no REST polling, no synthetic values. Only the index chart uses this stream.
 """
 from __future__ import annotations
 import json
+import os
 import queue
 import threading
 import time
@@ -18,6 +19,7 @@ _LATEST = {"ltp": None, "ts": 0.0}
 _LOCK = threading.Lock()
 _SUBS = set()
 _STARTED = False
+MAX_SUBS = 20
 
 
 def latest() -> dict:
@@ -28,7 +30,9 @@ def latest() -> dict:
 def _subscribe(fmt="sse") -> queue.Queue:
     q = queue.Queue(maxsize=500)
     with _LOCK:
-        _SUBS.add((q, fmt))
+        full = len(_SUBS) >= MAX_SUBS
+        if not full:
+            _SUBS.add((q, fmt))
         first = dict(_LATEST)
     # never replay a stale tick to a newly connected browser
     if first.get("ltp") is not None and time.time() - first.get("ts", 0) < 60:
@@ -42,6 +46,11 @@ def subscribe() -> queue.Queue:
 
 def subscribe_raw() -> queue.Queue:
     return _subscribe("json")
+
+
+def subscriber_count():
+    with _LOCK:
+        return len(_SUBS)
 
 
 def unsubscribe(q):
@@ -104,4 +113,7 @@ def start():
     if _STARTED:
         return
     _STARTED = True
-    threading.Thread(target=_run, daemon=True, name="nifty-tick-bridge").start()
+    # The recorder file bridge is legacy. Cloud uses in-process publish only;
+    # polling a missing file 100x/sec wastes CPU on the free instance.
+    if os.getenv("BLACKMERE_FILE_TICKS", "") == "1":
+        threading.Thread(target=_run, daemon=True, name="nifty-tick-bridge").start()

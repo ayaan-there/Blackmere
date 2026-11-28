@@ -143,7 +143,7 @@ function seriesChart(svg, series, opts){
   el.innerHTML=s;
 }
 /* ---------- TradingView-style candlestick hero (candles only) ---------- */
-let currentFs=1;
+let currentFs=1, pinnedTip=false;
 let tvChart=null, candleSeries=null, liveBar=null, lastTickAt=0, chartSecs=false;
 const barCache={}, chartBars={};
 const PIVOT_KEYS=['P','R1','S1','R2','S2','R3','S3'];
@@ -196,9 +196,9 @@ function initChart(){
     visible:!!indState.vwap});
   const box=document.createElement('div'); box.className='tv-tip'; $('heroChart').appendChild(box);
   tvChart.subscribeCrosshairMove(p=>{
-    if(!p.point || !p.seriesData){box.style.display='none';return;}
+    if(!p.point || !p.seriesData){if(!pinnedTip) box.style.display='none';return;}
     const b=p.seriesData.get(candleSeries);
-    if(!b){box.style.display='none';return;}
+    if(!b){if(!pinnedTip) box.style.display='none';return;}
     const v=indState.vwap?p.seriesData.get(vwapSeries):null;
     box.innerHTML=`<b>${fmtTime(p.time)}</b><br>O ${f2(b.open)} &nbsp; H ${f2(b.high)}`
       +`<br>L ${f2(b.low)} &nbsp; C ${f2(b.close)}`
@@ -207,6 +207,22 @@ function initChart(){
     box.style.left=Math.max(4,Math.min(p.point.x+12,$('heroChart').clientWidth-130))+'px';
     box.style.top=Math.max(4,p.point.y-64)+'px';
   });
+  /* Touch: long-press pins the OHLC tooltip, double-tap resets the view. */
+  const host=$('heroChart');
+  let pressTimer=null, lastTap=0;
+  host.addEventListener('touchstart',e=>{
+    if(e.touches.length!==1) return;
+    pressTimer=setTimeout(()=>{pinnedTip=true;},450);
+  },{passive:true});
+  const clearPress=()=>{clearTimeout(pressTimer);};
+  host.addEventListener('touchend',e=>{
+    clearPress();
+    const now=Date.now();
+    if(now-lastTap<320){ pinnedTip=false; if(tvChart) tvChart.timeScale().fitContent(); }
+    lastTap=now;
+  },{passive:true});
+  host.addEventListener('touchmove',clearPress,{passive:true});
+  host.addEventListener('touchcancel',()=>{clearPress();pinnedTip=false;},{passive:true});
 }
 function resizeChart(){
   if(!tvChart) return;
@@ -695,6 +711,7 @@ function applyFontScale(){
   document.documentElement.style.setProperty('--fs',fs);
   document.documentElement.classList.toggle('fs-large',fs>1.4);
   if($('fontLabel')) $('fontLabel').textContent=Math.round(fs*100)+'%';
+  if($('mFontLabel')) $('mFontLabel').textContent=Math.round(fs*100)+'%';
   try{localStorage.setItem('nifty-font-idx',fontIdx);}catch(e){}
   syncChartFont();
 }
@@ -703,6 +720,17 @@ if($('fontDown')) $('fontDown').addEventListener('click',()=>{
 });
 if($('fontUp')) $('fontUp').addEventListener('click',()=>{
   fontIdx=Math.min(FONT_STEPS.length-1,fontIdx+1); applyFontScale();
+});
+if($('mFontDown')) $('mFontDown').addEventListener('click',()=>{
+  fontIdx=Math.max(0,fontIdx-1); applyFontScale();
+});
+if($('mFontUp')) $('mFontUp').addEventListener('click',()=>{
+  fontIdx=Math.min(FONT_STEPS.length-1,fontIdx+1); applyFontScale();
+});
+if($('sheetHandle')) $('sheetHandle').addEventListener('click',()=>{
+  const s=$('rightSheet'); if(!s) return;
+  s.classList.toggle('open');
+  $('sheetHandle').setAttribute('aria-expanded',String(s.classList.contains('open')));
 });
 fontIdx=(()=>{try{const s=localStorage.getItem('nifty-font-idx');if(s===null)return 1;const v=+s;return (v>=0&&v<FONT_STEPS.length)?v:1;}catch(e){return 1;}})();
 applyFontScale();

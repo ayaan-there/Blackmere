@@ -4,6 +4,7 @@ No bridge file, no second process. Real ticks go straight to tick_feed.publish()
 """
 from __future__ import annotations
 
+import os
 import threading
 import time
 from datetime import datetime, timedelta, timezone
@@ -18,6 +19,7 @@ from store import STORE
 IST = timezone(timedelta(hours=5, minutes=30))
 TOKEN = "99926000"
 FEED = {"sws": None}
+RECONNECT = threading.Event()
 BARS_1S: dict[str, dict] = {}
 _BAR_LOCK = threading.Lock()
 
@@ -97,6 +99,12 @@ def _login():
 def _supervisor():
     backoff = 5
     while True:
+        if RECONNECT.is_set():
+            RECONNECT.clear()
+            print("[index_feed] watchdog reconnect requested", flush=True)
+            try: FEED["sws"].close_connection()
+            except Exception: pass
+            time.sleep(1)
         if not market_open():
             time.sleep(30)
             continue
@@ -130,6 +138,12 @@ def _supervisor():
         backoff = min(backoff * 2, 120)
 
 
+def force_reconnect():
+    RECONNECT.set()
+
+
 def start():
+    if os.getenv("BLACKMERE_NO_FEED", "") == "1":
+        return
     threading.Thread(target=_supervisor, daemon=True, name="angel-index-feed").start()
     threading.Thread(target=_flush_loop, daemon=True, name="flush-1s-bars").start()

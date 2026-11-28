@@ -7,6 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import core
 import data_loader
+import index_feed
+import tick_feed
 
 from store import STORE, fetch_all
 
@@ -173,6 +175,39 @@ def _rows_loop():
         time.sleep(10)
 
 
+def _snapshot_loop():
+    """Precompute one payload for all viewers; never per-request."""
+    while True:
+        time.sleep(10)
+        try:
+            payload = core.bootstrap_payload()
+            STORE.set_cache("bootstrap", payload)
+            now = time.time()
+            STORE.set_cache("writer_status", {"ts": now, "snap_ts": now,
+                "market_open": core.market_open(), "tick_age_s": _tick_age()})
+        except Exception as exc:
+            print(f"[refresh] snapshot failed: {type(exc).__name__}", flush=True)
+
+
+def _tick_age():
+    last = tick_feed.latest()
+    return int(time.time() - float(last["ts"])) if last.get("ts") else None
+
+
+def _watchdog_loop():
+    while True:
+        time.sleep(20)
+        try:
+            age = _tick_age()
+            if core.market_open() and (age is None or age > 60):
+                print(f"[watchdog] stale feed ({age}s) - reconnecting", flush=True)
+                index_feed.force_reconnect()
+        except Exception:
+            pass
+
+
 def start():
+    threading.Thread(target=_snapshot_loop, daemon=True, name="snapshot-writer").start()
+    threading.Thread(target=_watchdog_loop, daemon=True, name="feed-watchdog").start()
     threading.Thread(target=_oi_loop, daemon=True, name="oi-refresh").start()
     threading.Thread(target=_rows_loop, daemon=True, name="rows-refresh").start()

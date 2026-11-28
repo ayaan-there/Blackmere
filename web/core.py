@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 import config
 import data_loader
 import nse_live
+import structure
 
 from store import STORE, fetch_all
 
@@ -334,3 +335,27 @@ def snapshot(tf: int) -> dict:
         "status": {"market_open": market_open(), "last_tick_age_s": None,
                    "data_quality": "OK" if rows else "NO DATA"},
     }
+
+
+def structure_payload() -> dict:
+    samples = STORE.fetch("oi_samples", filters={"day": today_str()}, order="ts.asc", limit=1000)
+    obs = []
+    for i, s in enumerate(samples):
+        prev = samples[i - 1] if i else {}
+        obs.append({"ts": s.get("ts"), "price": s.get("spot"), "oi": s.get("total_oi"),
+                    "price_prev": prev.get("spot"), "oi_prev": prev.get("total_oi"),
+                    "tf": "30s"})
+    return {"as_of": today_str(), "single": structure.analyze(obs, tf="30s"),
+            "timeframes": structure.multi_timeframe(obs)}
+
+
+def bootstrap_payload() -> dict:
+    """One payload for all viewers. The writer caches this in app_cache."""
+    all_tf = (0, 1) + TFS
+    snap = snapshot(3)
+    return {"snapshot": snap,
+            "bars": {_tf_key(tf): today_bars(tf) for tf in all_tf},
+            "rows_by_tf": {_tf_key(tf): today_rows(tf) for tf in all_tf},
+            "indicators": {_tf_key(tf): indicators(tf) for tf in all_tf},
+            "structure": structure_payload(),
+            "static": {k: snap.get(k) for k in ("breadth", "stocks", "sectors", "global")}}
