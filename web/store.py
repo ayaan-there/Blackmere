@@ -9,6 +9,7 @@ import json
 import os
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -118,7 +119,8 @@ class Store:
         return default
 
     def set_cache(self, key: str, payload) -> bool:
-        row = {"key": key, "payload": payload, "updated_at": time.time()}
+        row = {"key": key, "payload": payload,
+               "updated_at": datetime.now(timezone.utc).isoformat()}
         if not self.enabled:
             with _LOCK:
                 rows = self._local.setdefault("app_cache", [])
@@ -134,8 +136,11 @@ class Store:
             r = requests.post(f"{self.url}/rest/v1/app_cache",
                               headers=self._headers("resolution=merge-duplicates,return=minimal"),
                               json=[row], timeout=(6, 20))
+            if not r.ok:
+                print(f"[store] cache write {key} failed {r.status_code}: {r.text[:200]}", flush=True)
             return r.ok
-        except Exception:
+        except Exception as exc:
+            print(f"[store] cache write {key} error: {type(exc).__name__}: {str(exc)[:160]}", flush=True)
             return False
 
 
