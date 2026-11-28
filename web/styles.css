@@ -378,3 +378,21 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .hero{min-height:46vh}
 }
 @media (max-width:600px){ .kpi{flex-wrap:nowrap} }
+
+/* Decision strip — rule-based, never a prediction */
+.decision-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:6px 10px;border-radius:10px;border:1px solid var(--border);
+  background:var(--subtle);font-family:'JetBrains Mono',monospace}
+.decision-main{font-size:12px;font-weight:700;letter-spacing:.04em}
+.decision-main.buy{color:var(--green)}
+.decision-main.sell{color:var(--red)}
+.decision-detail{font-size:9px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.decision-caveat{font-size:9px;color:var(--orange);margin-left:auto}
+@media (max-width:600px){
+  .decision-strip{gap:4px;padding:5px 8px}
+  .decision-detail{white-space:normal;line-height:1.35;max-width:100%}
+  .decision-caveat{margin-left:0;width:100%}
+  #sheetHandle{z-index:60}
+  .sheet-open .dock{display:none}
+}
+@media (max-width:600px){ #rightSheet{z-index:60} }

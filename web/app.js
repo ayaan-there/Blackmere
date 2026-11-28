@@ -488,10 +488,28 @@ function renderNames(id,data,head){
   $(id).innerHTML=rows?`<table><thead><tr><th>${head}</th><th>LAST</th><th>CHG%</th></tr></thead><tbody>${rows}</tbody></table>`
     :`<div class="empty">No data returned by source</div>`;
 }
+/* Rule-based decision summary from the product's fixed SL/target convention */
+function renderDecision(){
+  const r=snap&&snap.rows&&snap.rows[snap.rows.length-1];
+  const main=$('decisionMain'), detail=$('decisionDetail'), caveat=$('decisionCaveat');
+  if(!main||!detail||!caveat) return;
+  if(!r){
+    main.textContent='—'; main.className='decision-main';
+    detail.textContent="Awaiting today's first real tick"; caveat.textContent=''; return;
+  }
+  const buy=String(r.SIG||'').toUpperCase()==='BUY';
+  const entry=+r.close||0, sl=buy?entry-20:entry+20, target=buy?entry+40:entry-40;
+  main.textContent=buy?'BUY':'SELL';
+  main.className='decision-main '+(buy?'buy':'sell');
+  detail.textContent=`PCR ${(+r.PCR||0).toFixed(2)} ${buy?'>':'<'} 1 · ENTRY ${f0(entry)} · SL ₹${f0(sl)} · TARGET ₹${f0(target)} · R:R 2:1`;
+  const src=String(snap.source||'');
+  caveat.textContent=src.startsWith('PREVIEW')?'PREVIEW · not for live orders':
+    (src==='NO DATA'||src==='OFFLINE')?'NO LIVE DATA · verify before trading':'';
+}
 /* Timeframe-driven panels: KPI, hero candles, signal cards, minigraphs, flow log */
 function renderDynamic(){
   if(!snap) return;
-  renderKPI(); renderHero(); renderSignals(); renderCharts(); renderFlow();
+  renderKPI(); renderHero(); renderDecision(); renderSignals(); renderCharts(); renderFlow();
   applyElementColors();
 }
 /* Independent panels: these never follow the timeframe picker */
@@ -730,6 +748,7 @@ if($('mFontUp')) $('mFontUp').addEventListener('click',()=>{
 if($('sheetHandle')) $('sheetHandle').addEventListener('click',()=>{
   const s=$('rightSheet'); if(!s) return;
   s.classList.toggle('open');
+  document.body.classList.toggle('sheet-open',s.classList.contains('open'));
   $('sheetHandle').setAttribute('aria-expanded',String(s.classList.contains('open')));
 });
 fontIdx=(()=>{try{const s=localStorage.getItem('nifty-font-idx');if(s===null)return 1;const v=+s;return (v>=0&&v<FONT_STEPS.length)?v:1;}catch(e){return 1;}})();

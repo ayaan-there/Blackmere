@@ -387,6 +387,24 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
 }
 @media (max-width:600px){ .kpi{flex-wrap:nowrap} }
 
+/* Decision strip — rule-based, never a prediction */
+.decision-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:6px 10px;border-radius:10px;border:1px solid var(--border);
+  background:var(--subtle);font-family:'JetBrains Mono',monospace}
+.decision-main{font-size:12px;font-weight:700;letter-spacing:.04em}
+.decision-main.buy{color:var(--green)}
+.decision-main.sell{color:var(--red)}
+.decision-detail{font-size:9px;color:var(--text-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.decision-caveat{font-size:9px;color:var(--orange);margin-left:auto}
+@media (max-width:600px){
+  .decision-strip{gap:4px;padding:5px 8px}
+  .decision-detail{white-space:normal;line-height:1.35;max-width:100%}
+  .decision-caveat{margin-left:0;width:100%}
+  #sheetHandle{z-index:60}
+  .sheet-open .dock{display:none}
+}
+@media (max-width:600px){ #rightSheet{z-index:60} }
+
 </style>
 </head>
 <body>
@@ -470,6 +488,12 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
       <div class="axis" id="heroAxis"></div>
     </div>
   </section>
+
+  <div class="decision-strip" id="decisionStrip" aria-live="polite">
+    <span class="decision-main" id="decisionMain">—</span>
+    <span class="decision-detail" id="decisionDetail">Awaiting today's first real tick</span>
+    <span class="decision-caveat" id="decisionCaveat"></span>
+  </div>
 
   <!-- KPI chips -->
   <div class="kpi" id="kpi"></div>
@@ -1025,10 +1049,28 @@ function renderNames(id,data,head){
   $(id).innerHTML=rows?`<table><thead><tr><th>${head}</th><th>LAST</th><th>CHG%</th></tr></thead><tbody>${rows}</tbody></table>`
     :`<div class="empty">No data returned by source</div>`;
 }
+/* Rule-based decision summary from the product's fixed SL/target convention */
+function renderDecision(){
+  const r=snap&&snap.rows&&snap.rows[snap.rows.length-1];
+  const main=$('decisionMain'), detail=$('decisionDetail'), caveat=$('decisionCaveat');
+  if(!main||!detail||!caveat) return;
+  if(!r){
+    main.textContent='—'; main.className='decision-main';
+    detail.textContent="Awaiting today's first real tick"; caveat.textContent=''; return;
+  }
+  const buy=String(r.SIG||'').toUpperCase()==='BUY';
+  const entry=+r.close||0, sl=buy?entry-20:entry+20, target=buy?entry+40:entry-40;
+  main.textContent=buy?'BUY':'SELL';
+  main.className='decision-main '+(buy?'buy':'sell');
+  detail.textContent=`PCR ${(+r.PCR||0).toFixed(2)} ${buy?'>':'<'} 1 · ENTRY ${f0(entry)} · SL ₹${f0(sl)} · TARGET ₹${f0(target)} · R:R 2:1`;
+  const src=String(snap.source||'');
+  caveat.textContent=src.startsWith('PREVIEW')?'PREVIEW · not for live orders':
+    (src==='NO DATA'||src==='OFFLINE')?'NO LIVE DATA · verify before trading':'';
+}
 /* Timeframe-driven panels: KPI, hero candles, signal cards, minigraphs, flow log */
 function renderDynamic(){
   if(!snap) return;
-  renderKPI(); renderHero(); renderSignals(); renderCharts(); renderFlow();
+  renderKPI(); renderHero(); renderDecision(); renderSignals(); renderCharts(); renderFlow();
   applyElementColors();
 }
 /* Independent panels: these never follow the timeframe picker */
@@ -1267,6 +1309,7 @@ if($('mFontUp')) $('mFontUp').addEventListener('click',()=>{
 if($('sheetHandle')) $('sheetHandle').addEventListener('click',()=>{
   const s=$('rightSheet'); if(!s) return;
   s.classList.toggle('open');
+  document.body.classList.toggle('sheet-open',s.classList.contains('open'));
   $('sheetHandle').setAttribute('aria-expanded',String(s.classList.contains('open')));
 });
 fontIdx=(()=>{try{const s=localStorage.getItem('nifty-font-idx');if(s===null)return 1;const v=+s;return (v>=0&&v<FONT_STEPS.length)?v:1;}catch(e){return 1;}})();
