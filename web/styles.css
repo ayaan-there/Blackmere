@@ -412,3 +412,16 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .tabbody{overflow-x:auto!important}
 }
 @media (max-width:600px){ .fs-large .right table,.fs-large #flowLog table{min-width:0!important} }
+@media (max-width:600px){
+  .left{padding-bottom:64px}
+  .shell{padding-bottom:56px}
+  .indicator-menu{top:-22px;right:2px}
+  .hero-chart{overflow:visible}
+  #rightSheet{max-height:78vh;display:flex;flex-direction:column}
+  #rightSheet > .panel{flex:0 0 auto}
+  #rightSheet .panel[data-recolor="breadth"]{min-height:112px}
+  #rightSheet .panel[data-recolor="flow"]{height:228px}
+  .table-panel{height:372px!important;min-height:372px!important}
+  .tabbody{height:322px!important;overflow-y:auto!important;min-height:0!important}
+}
+@media (max-width:600px){ html,body{height:auto;max-height:none;overflow:auto} }

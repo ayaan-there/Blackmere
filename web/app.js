@@ -360,6 +360,7 @@ function handleTick(d){
   }
   candleSeries.update(liveBar);                 // chart + enabled indicators
   updateLiveVwap(t);
+  updateLiveSpot(p);
 }
 function updateLiveVwap(t){
   if(!indState.vwap||!vwapSeries||vwapBaseValue==null||vwapBaseTypical==null) return;
@@ -374,6 +375,18 @@ function updateLiveVwap(t){
   const typical=(liveBar.high+liveBar.low+liveBar.close)/3;
   const value=vwapBaseValue+(typical-vwapBaseTypical)/Math.max(1,vwapCount);
   if(isFinite(value)) vwapSeries.update({time:liveBar.time,value});
+}
+function updateLiveSpot(p){
+  if(!isFinite(p)||!snap||!snap.index) return;
+  if($('spot')) $('spot').textContent=f0(p);
+  const base=+snap.index.spot||0, chg=snap.index.chg;
+  if(base&&chg!=null&&isFinite(chg)&&$('chg')){
+    const prev=base/(1+chg/100), pct=(p/prev-1)*100;
+    $('chg').textContent=`${pct>=0?'+':''}${f2(pct)}%`;
+    $('chg').className='hero-chg '+(pct>=0?'':'r');
+  }
+  const kpi=document.querySelectorAll('.k');
+  if(kpi[1]) kpi[1].querySelector('.v').textContent=f0(p);
 }
 function openSSE(){
   if(tickSource || !window.EventSource) return;
@@ -757,11 +770,16 @@ applyFontScale();
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme',t);
   $('themeBtn').textContent=t==='light'?'☀':'☾';
+  if($('themeBtnTop')) $('themeBtnTop').textContent=t==='light'?'☀':'☾';
   try{localStorage.setItem('nifty-theme',t);}catch(e){}
   if(tvChart){tvChart.remove();tvChart=null;candleSeries=null;liveBar=null;loadBars(chartTf());}
   if(snap) renderAll();
 }
 $('themeBtn').addEventListener('click',()=>{
+  const cur=document.documentElement.getAttribute('data-theme')||'light';
+  applyTheme(cur==='light'?'dark':'light');
+});
+if($('themeBtnTop')) $('themeBtnTop').addEventListener('click',()=>{
   const cur=document.documentElement.getAttribute('data-theme')||'light';
   applyTheme(cur==='light'?'dark':'light');
 });

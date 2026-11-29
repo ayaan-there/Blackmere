@@ -420,6 +420,19 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .tabbody{overflow-x:auto!important}
 }
 @media (max-width:600px){ .fs-large .right table,.fs-large #flowLog table{min-width:0!important} }
+@media (max-width:600px){
+  .left{padding-bottom:64px}
+  .shell{padding-bottom:56px}
+  .indicator-menu{top:-22px;right:2px}
+  .hero-chart{overflow:visible}
+  #rightSheet{max-height:78vh;display:flex;flex-direction:column}
+  #rightSheet > .panel{flex:0 0 auto}
+  #rightSheet .panel[data-recolor="breadth"]{min-height:112px}
+  #rightSheet .panel[data-recolor="flow"]{height:228px}
+  .table-panel{height:372px!important;min-height:372px!important}
+  .tabbody{height:322px!important;overflow-y:auto!important;min-height:0!important}
+}
+@media (max-width:600px){ html,body{height:auto;max-height:none;overflow:auto} }
 
 </style>
 </head>
@@ -438,6 +451,7 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
         <button id="fontUp" aria-label="Increase text size">+</button>
       </div>
       <span id="expiry" class="norm">EXPIRY 01 DEC 2026</span>
+      <button id="themeBtnTop" class="settings-btn" aria-label="Toggle light / dark" title="Toggle light / dark">☾</button>
       <button id="settingsBtn" class="settings-btn" aria-label="Settings" title="Settings">⚙</button>
     </div>
   </header>
@@ -937,6 +951,7 @@ function handleTick(d){
   }
   candleSeries.update(liveBar);                 // chart + enabled indicators
   updateLiveVwap(t);
+  updateLiveSpot(p);
 }
 function updateLiveVwap(t){
   if(!indState.vwap||!vwapSeries||vwapBaseValue==null||vwapBaseTypical==null) return;
@@ -951,6 +966,18 @@ function updateLiveVwap(t){
   const typical=(liveBar.high+liveBar.low+liveBar.close)/3;
   const value=vwapBaseValue+(typical-vwapBaseTypical)/Math.max(1,vwapCount);
   if(isFinite(value)) vwapSeries.update({time:liveBar.time,value});
+}
+function updateLiveSpot(p){
+  if(!isFinite(p)||!snap||!snap.index) return;
+  if($('spot')) $('spot').textContent=f0(p);
+  const base=+snap.index.spot||0, chg=snap.index.chg;
+  if(base&&chg!=null&&isFinite(chg)&&$('chg')){
+    const prev=base/(1+chg/100), pct=(p/prev-1)*100;
+    $('chg').textContent=`${pct>=0?'+':''}${f2(pct)}%`;
+    $('chg').className='hero-chg '+(pct>=0?'':'r');
+  }
+  const kpi=document.querySelectorAll('.k');
+  if(kpi[1]) kpi[1].querySelector('.v').textContent=f0(p);
 }
 function openSSE(){
   if(tickSource || !window.EventSource) return;
@@ -1334,11 +1361,16 @@ applyFontScale();
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme',t);
   $('themeBtn').textContent=t==='light'?'☀':'☾';
+  if($('themeBtnTop')) $('themeBtnTop').textContent=t==='light'?'☀':'☾';
   try{localStorage.setItem('nifty-theme',t);}catch(e){}
   if(tvChart){tvChart.remove();tvChart=null;candleSeries=null;liveBar=null;loadBars(chartTf());}
   if(snap) renderAll();
 }
 $('themeBtn').addEventListener('click',()=>{
+  const cur=document.documentElement.getAttribute('data-theme')||'light';
+  applyTheme(cur==='light'?'dark':'light');
+});
+if($('themeBtnTop')) $('themeBtnTop').addEventListener('click',()=>{
   const cur=document.documentElement.getAttribute('data-theme')||'light';
   applyTheme(cur==='light'?'dark':'light');
 });
