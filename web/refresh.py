@@ -179,6 +179,8 @@ def _snapshot_loop():
     """Precompute one payload for all viewers; never per-request."""
     while True:
         time.sleep(10)
+        if not core.service_window_open():
+            continue
         try:
             payload = core.bootstrap_payload()
             STORE.set_cache("bootstrap", payload)
@@ -197,6 +199,8 @@ def _tick_age():
 def _watchdog_loop():
     while True:
         time.sleep(20)
+        if not core.service_window_open():
+            continue
         try:
             age = _tick_age()
             if core.market_open() and (age is None or age > 60):

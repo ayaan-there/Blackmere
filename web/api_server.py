@@ -129,6 +129,7 @@ class Handler(SimpleHTTPRequestHandler):
         writer_age = (time.time() - float(writer["ts"])) if writer.get("ts") else None
         snap_age = (time.time() - float(writer["snap_ts"])) if writer.get("snap_ts") else None
         return {"ok": True, "market_open": core.market_open(),
+                "service_window": core.service_window_open(),
                 "tick_age_s": int(age) if age is not None else None,
                 "tick_feed": bool(last.get("ltp")),
                 "stale": bool(core.market_open() and (age is None or age > 60)),

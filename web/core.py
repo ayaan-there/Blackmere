@@ -79,6 +79,19 @@ def market_open() -> bool:
     return 555 <= now.hour * 60 + now.minute <= 930
 
 
+def service_window_open() -> bool:
+    """08:30–16:00 IST on weekdays: 45m warm-up before the 09:15 open and
+    30m cool-down after the 15:30 close. Outside this, the free instance is
+    allowed to sleep so monthly free hours are not exhausted."""
+    if PREVIEW_DAY:
+        return True
+    now = datetime.now(IST)
+    if now.weekday() >= 5:
+        return False
+    m = now.hour * 60 + now.minute
+    return 8 * 60 + 30 <= m <= 16 * 60
+
+
 def _cached(key: str, fn):
     hit = _cache.get(key)
     now = time.time()
