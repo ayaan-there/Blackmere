@@ -404,6 +404,22 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .sheet-open .dock{display:none}
 }
 @media (max-width:600px){ #rightSheet{z-index:60} }
+@media (max-width:600px){
+  #rightSheet{max-height:84vh}
+  .table-panel{flex:0 0 auto!important;min-height:0!important}
+  .table-panel .panel-head .norm{display:none}
+  .tabs-mini{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .tabs-mini .tab{text-align:center;padding:6px 2px}
+  .tabbody{flex:0 0 auto!important;max-height:none!important;overflow:visible!important;min-height:0!important}
+  #stocks,#sectors,#global{height:auto;max-height:none;min-height:0}
+}
+@media (max-width:600px){
+  .right th,.right td{padding:1px 3px;font-size:9px}
+  #stocks table,#sectors table,#global table{table-layout:fixed;width:100%}
+  #stocks td:first-child,#sectors td:first-child,#global td:first-child{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tabbody{overflow-x:auto!important}
+}
+@media (max-width:600px){ .fs-large .right table,.fs-large #flowLog table{min-width:0!important} }
 
 </style>
 </head>
