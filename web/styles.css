@@ -42,7 +42,7 @@ button{font:inherit;color:inherit}
   backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);z-index:20}
 .brandline{display:flex;align-items:center;gap:12px}
 .traffic{display:flex;align-items:center;gap:6px}
-.traffic i{width:10px;height:10px;border-radius:50%;display:block;border:1px solid rgba(0,0,0,.2)}
+.traffic i{width:10px;height:10px;border-radius:50%;display:block;border:1px solid color-mix(in srgb,var(--text) 25%,transparent)}
 .traffic i:nth-child(1){background:#FF5F56}.traffic i:nth-child(2){background:#FFBD2E}.traffic i:nth-child(3){background:#27C93F}
 .sep{height:14px;width:1px;background:var(--border)}
 .brand-icon{width:16px;height:16px;border-radius:4px;border:1px solid color-mix(in srgb,var(--blue) 50%,transparent);
@@ -354,7 +354,7 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .k{flex:0 0 80px;scroll-snap-align:start}
   .siggrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .chart{height:80px}
-  #heroChart{touch-action:none}
+  #heroChart{touch-action:pan-y}
   #rightSheet{position:fixed;left:0;right:0;bottom:0;z-index:50;max-height:72vh;
     background:var(--bg);border-top:1px solid var(--border);border-radius:16px 16px 0 0;
     padding:6px 8px 10px;overflow-y:auto;transform:translateY(calc(100% - 44px));
@@ -362,7 +362,7 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   #rightSheet.open{transform:translateY(0)}
   .sheet-handle{display:block;width:100%;height:40px;border:none;background:transparent;
     color:var(--text);font:600 11px/1 'JetBrains Mono',monospace;letter-spacing:.08em}
-  .dock{left:6px;right:6px;bottom:6px;justify-content:space-between;z-index:55}
+  .dock{left:6px;right:6px;bottom:54px;justify-content:space-between;z-index:55}
   .dock-btn{flex:1;min-height:38px;font-size:10px}
   .settings-panel{left:0;right:0;top:auto;bottom:0;width:auto;max-height:82vh;
     border-radius:16px 16px 0 0}

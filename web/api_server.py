@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 
 import core          # noqa: E402
 import tick_feed     # noqa: E402
-from store import STORE  # noqa: E402
+from store import STORE, fetch_all  # noqa: E402
 
 _SNAP: dict[int, tuple[float, dict]] = {}
 _SNAP_TTL = 2
@@ -189,8 +189,14 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 tf = 3
             tf_key = "1s" if tf == 1 else ("1m" if tf == 0 else str(tf if tf in core.TFS else 3))
-            rows = STORE.fetch("price_bars", filters={"day": core.today_str(), "tf": tf_key},
-                               order="ts.asc")
+            f = {"day": core.today_str(), "tf": tf_key}
+            if tf == 1:
+                # 1s history exceeds the 1000-row REST page cap: read the
+                # newest pages and hand back the latest 3600 bars, ascending.
+                rows = fetch_all("price_bars", filters=f, order="ts.desc", max_rows=3600)
+                rows.reverse()
+            else:
+                rows = fetch_all("price_bars", filters=f, order="ts.asc")
             self._json({"tf": tf, "bars": rows})
             return
         if u.path == "/api/snapshot":

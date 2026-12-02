@@ -10,7 +10,7 @@ import data_loader
 import index_feed
 import tick_feed
 
-from store import STORE, fetch_all
+from store import STORE
 
 IST = timezone(timedelta(hours=5, minutes=30))
 _last_oi = 0.0
@@ -20,22 +20,6 @@ def _iso(minute_label: str) -> str:
     now = datetime.now(IST)
     hh, mm = [int(x) for x in minute_label.split(":")[:2]]
     return now.replace(hour=hh, minute=mm, second=0, microsecond=0).isoformat()
-
-
-def _bucket(bars: list, mins: int) -> list[list]:
-    out, cur, key = [], None, None
-    for b in bars:
-        hh, mm = [int(x) for x in b["t"].split(":")[:2]]
-        k = (hh * 60 + mm) // mins * mins
-        if k != key:
-            if cur:
-                out.append(cur)
-            cur, key = [b], k
-        else:
-            cur.append(b)
-    if cur:
-        out.append(cur)
-    return out
 
 
 def _nearest_oi(samples: list, stamp: str) -> dict:
@@ -59,6 +43,7 @@ def _oi_loop():
                     STORE.upsert("oi_samples", [{
                         "day": core.today_str(), "ts": stamp, "spot": float(spot),
                         "call_oi": call, "put_oi": put, "total_oi": call + put}])
+                    core.invalidate_oi()
                     print(f"[refresh] OI sample {stamp[11:16]} call={call:.0f} put={put:.0f}", flush=True)
             except Exception as exc:
                 print(f"[refresh] oi failed: {type(exc).__name__}", flush=True)
@@ -69,116 +54,226 @@ def _rows_loop():
     while True:
         if core.market_open() and not core.PREVIEW_DAY:
             try:
-                samples = core.oi_samples()
-                fut = data_loader.fetch_futures_ltp()
-                # Canonical source: real 1-second ticks. Aggregate them into
-                # every timeframe so no chart depends on the REST candle call.
-                ones = fetch_all("price_bars",
-                                 filters={"day": core.today_str(), "tf": "1s"},
-                                 order="ts.asc")
-                if ones:
-                    src = [{"t": str(b.get("ts", ""))[11:19], "o": b.get("o"),
-                            "h": b.get("h"), "l": b.get("l"), "c": b.get("c")} for b in ones]
-                    for tf in (0,) + core.TFS:
-                        key = "1m" if tf == 0 else str(tf)
-                        groups = _bucket(src, 1 if tf == 0 else tf)
-                        STORE.upsert("price_bars", [{
-                            "day": core.today_str(), "tf": key, "ts": _iso(g[-1]["t"]),
-                            "o": float(g[0]["o"]), "h": max(float(x["h"]) for x in g),
-                            "l": min(float(x["l"]) for x in g),
-                            "c": float(g[-1]["c"])} for g in groups])
-                for tf in (0, 1) + core.TFS:
-                    tf_key = "1s" if tf == 1 else ("1m" if tf == 0 else str(tf))
-                    if tf == 1:
-                        # 1S tab flow log is sampled at the OI cadence (30s).
-                        # Price comes from the real OI-sample spot, VWAP from
-                        # real 1m bars up to that timestamp. No invented rows.
-                        m1 = STORE.fetch("price_bars",
-                                         filters={"day": core.today_str(), "tf": "1m"},
-                                         order="ts.asc")
-                        rows, cum, n, ptr = [], 0.0, 0, 0
-                        for s in samples:
-                            stamp = str(s.get("ts", ""))
-                            while ptr < len(m1) and str(m1[ptr].get("ts", "")) <= stamp:
-                                b = m1[ptr]
-                                cum += (float(b["h"]) + float(b["l"]) + float(b["c"])) / 3
-                                n += 1
-                                ptr += 1
-                            close = float(s.get("spot") or 0)
-                            vwap = cum / n if n else close
-                            call = float(s.get("call_oi") or 0)
-                            put = float(s.get("put_oi") or 0)
-                            pcr = put / call if call else 0.0
-                            prev = rows[-1] if rows else None
-                            state, state_c = "FLAT", "n"
-                            if prev:
-                                dp, do = close - prev["close"], (call + put) - (prev["call"] + prev["put"])
-                                if dp > 0 and do > 0: state, state_c = "LONG BLD", "g"
-                                elif dp < 0 and do > 0: state, state_c = "SHORT BLD", "r"
-                                elif dp > 0 and do < 0: state, state_c = "SHORT COV", "y"
-                                elif dp < 0 and do < 0: state, state_c = "LONG UNW", "n"
-                            rows.append({
-                                "day": core.today_str(), "tf": tf_key, "ts": stamp,
-                                "close": close, "future": float(fut) if fut else 0.0,
-                                "vwap": vwap, "fut_vwap": (float(fut) if fut else 0.0) - vwap,
-                                "call": call, "put": put, "diff": put - call, "pcr": pcr,
-                                "state": state, "state_c": state_c,
-                                "sig": "BUY" if pcr > 1 else "SELL", "oi_as_of": stamp})
-                        if rows:
-                            STORE.upsert("session_rows", rows)
-                        continue
-                    bars = core.today_bars(tf)
-                    if not bars:
-                        continue
-                    rows = []
-                    groups = [[b] for b in bars]
-                    for grp in groups:
-                        label = grp[-1]["t"]
-                        stamp = _iso(label)
-                        close = float(grp[-1]["c"])
-                        vals = [(float(b["h"]) + float(b["l"]) + float(b["c"])) / 3 for b in grp]
-                        vwap = sum(vals) / len(vals)
-                        s = _nearest_oi(samples, stamp)
-                        call = float(s.get("call_oi") or 0)
-                        put = float(s.get("put_oi") or 0)
-                        pcr = put / call if call else 0.0
-                        prev = rows[-1] if rows else None
-                        state, state_c = "FLAT", "n"
-                        if prev:
-                            dp = close - prev["close"]
-                            do = (call + put) - (prev["call"] + prev["put"])
-                            if dp > 0 and do > 0:
-                                state, state_c = "LONG BLD", "g"
-                            elif dp < 0 and do > 0:
-                                state, state_c = "SHORT BLD", "r"
-                            elif dp > 0 and do < 0:
-                                state, state_c = "SHORT COV", "y"
-                            elif dp < 0 and do < 0:
-                                state, state_c = "LONG UNW", "n"
-                        rows.append({
-                            "day": core.today_str(), "tf": tf_key, "ts": stamp,
-                            "close": close, "future": float(fut) if fut else 0.0,
-                            "vwap": vwap, "fut_vwap": (float(fut) if fut else 0.0) - vwap,
-                            "call": call, "put": put, "diff": put - call, "pcr": pcr,
-                            "state": state, "state_c": state_c,
-                            "sig": "BUY" if pcr > 1 else "SELL",
-                            "oi_as_of": str(s.get("ts", ""))})
-                    if rows:
-                        STORE.upsert("session_rows", rows)
-                        STORE.upsert("price_bars", [{
-                            "day": core.today_str(), "tf": tf_key, "ts": _iso(g[-1]["t"]),
-                            "o": float(g[0]["o"]), "h": max(float(x["h"]) for x in g),
-                            "l": min(float(x["l"]) for x in g),
-                            "c": float(g[-1]["c"])} for g in groups])
+                _rows_cycle()
             except Exception as exc:
                 print(f"[refresh] rows failed: {type(exc).__name__}", flush=True)
         time.sleep(10)
 
 
+# ---- futures LTP as-of timeline + write-diff state ------------------------
+# The futures LTP is a *spot-time* value: stamping today's current futures
+# price into every historical row (the old behaviour) rewrote the whole FUT
+# column every cycle. We now keep a minute-resolution sample timeline and
+# give each row the price as of that row's timestamp. Rows/bars are diffed
+# against what we already wrote so only real changes are uploaded.
+_ROW_FIELDS = ("ts", "close", "future", "vwap", "fut_vwap", "call", "put",
+               "diff", "pcr", "state", "state_c", "sig", "oi_as_of")
+_BAR_FIELDS = ("ts", "o", "h", "l", "c")
+_FUT_SAMPLES: list = []
+_FUT_LOADED = False
+_FUT_SAVED = 0.0
+_WRITTEN_ROWS: dict = {}
+_WRITTEN_BARS: dict = {}
+_SEEDED_DAY = ""
+
+
+def _norm_val(v):
+    try:
+        return str(round(float(v), 4))
+    except (TypeError, ValueError):
+        return str(v)
+
+
+def _sig(d: dict, fields) -> tuple:
+    return tuple((k, _norm_val(d.get(k))) for k in fields)
+
+
+def _seed_written():
+    global _SEEDED_DAY
+    day = core.today_str()
+    if _SEEDED_DAY == day:
+        return
+    _SEEDED_DAY = day
+    _WRITTEN_ROWS.clear()
+    _WRITTEN_BARS.clear()
+    for tf_key in ("1s", "1m") + tuple(str(t) for t in core.TFS):
+        try:
+            for r in STORE.fetch("session_rows", filters={"day": day, "tf": tf_key}):
+                _WRITTEN_ROWS[(tf_key, str(r.get("ts", "")))] = (
+                    _sig(r, _ROW_FIELDS), float(r.get("future") or 0.0))
+            for r in STORE.fetch("price_bars", filters={"day": day, "tf": tf_key}):
+                _WRITTEN_BARS[(tf_key, str(r.get("ts", "")))] = _sig(r, _BAR_FIELDS)
+        except Exception:
+            pass
+
+
+def _load_fut_samples():
+    global _FUT_SAMPLES, _FUT_LOADED
+    if _FUT_LOADED:
+        return
+    _FUT_LOADED = True
+    try:
+        _FUT_SAMPLES = [[str(a), float(b)] for a, b in
+                        (STORE.get_cache("fut_samples") or [])]
+    except Exception:
+        _FUT_SAMPLES = []
+
+
+def _record_fut(fut):
+    global _FUT_SAVED
+    if not fut:
+        return
+    stamp = datetime.now(IST).replace(second=0, microsecond=0).isoformat()
+    if _FUT_SAMPLES and _FUT_SAMPLES[-1][0] == stamp:
+        _FUT_SAMPLES[-1][1] = float(fut)          # refresh current minute
+    else:
+        _FUT_SAMPLES.append([stamp, float(fut)])
+        if len(_FUT_SAMPLES) > 3000:
+            del _FUT_SAMPLES[:len(_FUT_SAMPLES) - 3000]
+    if time.time() - _FUT_SAVED >= 60:            # persist once a minute
+        _FUT_SAVED = time.time()
+        STORE.set_cache("fut_samples", _FUT_SAMPLES)
+
+
+def _fut_for(stamp: str, tf_key: str) -> float:
+    """Futures price as of `stamp`. Historical rows keep their recorded
+    value; only rows at/after a sample get that sample's price."""
+    for ts, v in reversed(_FUT_SAMPLES):
+        if ts <= stamp:
+            return float(v)
+    ent = _WRITTEN_ROWS.get((tf_key, stamp))
+    if ent and ent[1]:
+        return float(ent[1])
+    return 0.0
+
+
+def _diff_rows(tf_key: str, rows: list) -> int:
+    changed = []
+    for row in rows:
+        k = (tf_key, str(row["ts"]))
+        sig = _sig(row, _ROW_FIELDS)
+        prev = _WRITTEN_ROWS.get(k)
+        if prev and prev[0] == sig:
+            continue
+        _WRITTEN_ROWS[k] = (sig, float(row.get("future") or 0.0))
+        changed.append(row)
+    if changed:
+        STORE.upsert("session_rows", changed)
+    return len(changed)
+
+
+def _diff_bars(tf_key: str, bars: list) -> int:
+    changed = []
+    for b in bars:
+        k = (tf_key, str(b["ts"]))
+        sig = _sig(b, _BAR_FIELDS)
+        if _WRITTEN_BARS.get(k) == sig:
+            continue
+        _WRITTEN_BARS[k] = sig
+        changed.append(b)
+    if changed:
+        STORE.upsert("price_bars", changed)
+    return len(changed)
+
+
+def _rows_cycle():
+    _seed_written()
+    _load_fut_samples()
+    fut = data_loader.fetch_futures_ltp()
+    _record_fut(fut)
+    core.sync_ones()
+    samples = core.oi_samples()
+    day = core.today_str()
+    m1 = core.m1_bars()
+
+    # 1S flow rows are sampled at the OI cadence (30s). Price comes from the
+    # real OI-sample spot, VWAP from real 1m bars up to that timestamp, FUT
+    # from the sample timeline as of the row's minute. No invented rows.
+    rows, cum, n, ptr = [], 0.0, 0, 0
+    for s in samples:
+        stamp = str(s.get("ts", ""))
+        while ptr < len(m1) and str(m1[ptr].get("ts", "")) <= stamp:
+            b = m1[ptr]
+            cum += (float(b["h"]) + float(b["l"]) + float(b["c"])) / 3
+            n += 1
+            ptr += 1
+        close = float(s.get("spot") or 0)
+        vwap = cum / n if n else close
+        call = float(s.get("call_oi") or 0)
+        put = float(s.get("put_oi") or 0)
+        pcr = put / call if call else 0.0
+        prev = rows[-1] if rows else None
+        state, state_c = "FLAT", "n"
+        if prev:
+            dp, do = close - prev["close"], (call + put) - (prev["call"] + prev["put"])
+            if dp > 0 and do > 0: state, state_c = "LONG BLD", "g"
+            elif dp < 0 and do > 0: state, state_c = "SHORT BLD", "r"
+            elif dp > 0 and do < 0: state, state_c = "SHORT COV", "y"
+            elif dp < 0 and do < 0: state, state_c = "LONG UNW", "n"
+        f = _fut_for(stamp, "1s")
+        rows.append({"day": day, "tf": "1s", "ts": stamp,
+                     "close": close, "future": f,
+                     "vwap": vwap, "fut_vwap": f - vwap if f else 0.0,
+                     "call": call, "put": put, "diff": put - call, "pcr": pcr,
+                     "state": state, "state_c": state_c,
+                     "sig": "BUY" if pcr > 1 else "SELL", "oi_as_of": stamp})
+    _diff_rows("1s", rows)
+
+    # All other timeframes are aggregated from the in-process 1s mirror —
+    # zero per-cycle DB reads; only genuinely changed rows are uploaded.
+    src = core.today_bars(1)
+    if not src:
+        return
+    for tf in (0,) + core.TFS:
+        tf_key = "1m" if tf == 0 else str(tf)
+        groups = core._bucket_1s(src, 1 if tf == 0 else tf)
+        bars = [{"day": day, "tf": tf_key, "ts": _iso(g[-1]["t"]),
+                 "o": float(g[0]["o"]), "h": max(float(x["h"]) for x in g),
+                 "l": min(float(x["l"]) for x in g),
+                 "c": float(g[-1]["c"])} for g in groups]
+        _diff_bars(tf_key, bars)
+        srows = []
+        for grp in groups:
+            label = grp[-1]["t"]
+            stamp = _iso(label)
+            close = float(grp[-1]["c"])
+            vals = [(float(b["h"]) + float(b["l"]) + float(b["c"])) / 3 for b in grp]
+            vwap = sum(vals) / len(vals)
+            s = _nearest_oi(samples, stamp)
+            call = float(s.get("call_oi") or 0)
+            put = float(s.get("put_oi") or 0)
+            pcr = put / call if call else 0.0
+            prev = srows[-1] if srows else None
+            state, state_c = "FLAT", "n"
+            if prev:
+                dp = close - prev["close"]
+                do = (call + put) - (prev["call"] + prev["put"])
+                if dp > 0 and do > 0:
+                    state, state_c = "LONG BLD", "g"
+                elif dp < 0 and do > 0:
+                    state, state_c = "SHORT BLD", "r"
+                elif dp > 0 and do < 0:
+                    state, state_c = "SHORT COV", "y"
+                elif dp < 0 and do < 0:
+                    state, state_c = "LONG UNW", "n"
+            f = _fut_for(stamp, tf_key)
+            srows.append({"day": day, "tf": tf_key, "ts": stamp,
+                          "close": close, "future": f,
+                          "vwap": vwap, "fut_vwap": f - vwap if f else 0.0,
+                          "call": call, "put": put, "diff": put - call, "pcr": pcr,
+                          "state": state, "state_c": state_c,
+                          "sig": "BUY" if pcr > 1 else "SELL",
+                          "oi_as_of": str(s.get("ts", ""))})
+        _diff_rows(tf_key, srows)
+    core.invalidate_rows()
+
+
 def _snapshot_loop():
-    """Precompute one payload for all viewers; never per-request."""
+    """Precompute one payload for all viewers; never per-request.
+    30s cadence: the bootstrap blob is large and viewers also receive
+    live ticks via SSE/WS between rebuilds."""
     while True:
-        time.sleep(10)
+        time.sleep(30)
         if not core.service_window_open():
             continue
         try:

@@ -17,7 +17,15 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_FILE = ROOT / "data" / "cache" / "cloud_store.json"
 TABLES = ("price_bars", "oi_samples", "session_rows", "app_cache")
+_OPS = ("gte.", "gt.", "lte.", "lt.")
 _LOCK = threading.Lock()
+
+
+def _num_or_str(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return str(v)
 
 
 class Store:
@@ -28,6 +36,21 @@ class Store:
         self._local = self._load_local()
 
     # ---------------- local dev fallback ----------------
+    @staticmethod
+    def _match(row: dict, key: str, value) -> bool:
+        sv = str(value)
+        for op in _OPS:
+            if sv.startswith(op):
+                a, b = _num_or_str(row.get(key)), _num_or_str(sv[len(op):])
+                if op == "gt.":
+                    return a > b
+                if op == "gte.":
+                    return a >= b
+                if op == "lt.":
+                    return a < b
+                return a <= b
+        return str(row.get(key)) == sv.split(".")[-1]
+
     def _load_local(self) -> dict:
         try:
             d = json.loads(LOCAL_FILE.read_text(encoding="utf-8"))
@@ -62,13 +85,15 @@ class Store:
         if not self.enabled:
             rows = self._local.get(table, [])
             if filters:
-                rows = [r for r in rows if all(
-                    str(r.get(k)) == str(v).split(".")[-1]
-                    for k, v in filters.items())]
+                rows = [r for r in rows
+                        if all(self._match(r, k, v) for k, v in filters.items())]
             return list(rows)
         params = {"select": columns}
         for k, v in (filters or {}).items():
-            params[k] = "eq." + str(v)
+            sv = str(v)
+            # Values like "gte.2026-12-03T09:15:00" pass their operator through
+            # so callers can do incremental (keyed) reads in one small request.
+            params[k] = sv if sv.startswith(_OPS) else "eq." + sv
         if order:
             params["order"] = order
         if limit:
@@ -148,13 +173,16 @@ STORE = Store()
 
 
 def fetch_all(table: str, filters: dict | None = None, order: str | None = None,
-              columns: str = "*", max_pages: int = 60) -> list:
+              columns: str = "*", max_pages: int = 60,
+              max_rows: int | None = None) -> list:
     """Page through Supabase's 1000-row REST cap (no local fallback change)."""
     out, offset = [], 0
     for _ in range(max_pages):
         rows = STORE.fetch(table, filters=filters, columns=columns,
                            order=order, limit=1000, offset=offset)
         out.extend(rows)
+        if max_rows is not None and len(out) >= max_rows:
+            return out[:max_rows]
         if len(rows) < 1000:
             break
         offset += 1000

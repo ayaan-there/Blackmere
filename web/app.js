@@ -75,7 +75,10 @@ async function loadBootstrap(silent){
     if(!d||d.error) throw new Error(d&&d.error||'bootstrap failed');
     bootstrapData=d;
     rowsByTf=d.rows_by_tf||{}; indByTf=d.indicators||{};
-    Object.entries(d.bars||{}).forEach(([k,v])=>{barCache[k]=v;});
+    Object.entries(d.bars||{}).forEach(([k,v])=>{
+      barCache[k]=v;
+      if(k==='1s'&&v.length>=3600) barCapped[k]=true;   // full history via /api/bars
+    });
     snap=Object.assign({},d.snapshot||{},d.static||{},
       {structure:d.structure, rows:mapRows(rowsByTf[tfKey(chartTf())])});
     renderDynamic(); renderStatic();
@@ -145,7 +148,8 @@ function seriesChart(svg, series, opts){
 /* ---------- TradingView-style candlestick hero (candles only) ---------- */
 let currentFs=1, pinnedTip=false;
 let tvChart=null, candleSeries=null, liveBar=null, lastTickAt=0, chartSecs=false;
-const barCache={}, chartBars={};
+let lastBarsKey=null, chartJustInit=false;
+const barCache={}, barCapped={}, chartBars={};
 const PIVOT_KEYS=['P','R1','S1','R2','S2','R3','S3'];
 let vwapSeries=null, pivotLines={}, indData=null, chartBarsArr=[];
 let vwapBaseValue=null, vwapBaseTypical=null, vwapCount=0, lastVwapTickAt=0, lastVwapBarTime=null;
@@ -173,6 +177,7 @@ function chartTime(ts){
 }
 function initChart(){
   if(tvChart || !window.LightweightCharts) return;
+  chartJustInit=true;
   const c=chartTheme();
   tvChart=LightweightCharts.createChart($('heroChart'),{
     autoSize:true,
@@ -195,6 +200,8 @@ function initChart(){
     priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false,
     visible:!!indState.vwap});
   const box=document.createElement('div'); box.className='tv-tip'; $('heroChart').appendChild(box);
+  window.__chart=tvChart;                     // debug/test hook
+  window.__series=candleSeries;
   tvChart.subscribeCrosshairMove(p=>{
     if(!p.point || !p.seriesData){if(!pinnedTip) box.style.display='none';return;}
     const b=p.seriesData.get(candleSeries);
@@ -224,18 +231,9 @@ function initChart(){
   host.addEventListener('touchmove',clearPress,{passive:true});
   host.addEventListener('touchcancel',()=>{clearPress();pinnedTip=false;},{passive:true});
 }
-function resizeChart(){
-  if(!tvChart) return;
-  const el=$('heroChart'); if(!el) return;
-  let range=null;
-  try{ range=tvChart.timeScale().getVisibleLogicalRange(); }catch(e){}
-  try{ tvChart.resize(el.clientWidth,el.clientHeight,true); }catch(e){}
-  if(range){ try{ tvChart.timeScale().setVisibleLogicalRange(range); }catch(e){} }
-}
 function syncChartFont(){
   if(!tvChart) return;
   try{ tvChart.applyOptions({layout:{fontSize:Math.round(12*currentFs)}}); }catch(e){}
-  resizeChart();
 }
 let chartResizeTimer=null;
 function scheduleChartResize(){
@@ -291,7 +289,10 @@ function applyChartColors(){
   const c=chartTheme();
   try{
     tvChart.applyOptions({layout:{background:{type:LightweightCharts.ColorType.Solid,color:c.bg},
-      textColor:c.text},grid:{vertLines:{color:c.grid},horzLines:{color:c.grid}}});
+      textColor:c.text},grid:{vertLines:{color:c.grid},horzLines:{color:c.grid}},
+      crosshair:{mode:LightweightCharts.CrosshairMode.Normal,
+        vertLine:{color:c.text,labelBackgroundColor:c.text},
+        horzLine:{color:c.text,labelBackgroundColor:c.text}}});
     candleSeries.applyOptions({upColor:c.up,downColor:c.down,wickUpColor:c.up,wickDownColor:c.down});
     if(vwapSeries) vwapSeries.applyOptions({color:c.teal});
   }catch(e){}
@@ -303,9 +304,9 @@ async function loadBars(tf){
   chartSecs=(tf===1);
   tvChart.timeScale().applyOptions({secondsVisible:chartSecs});
   const key=tfKey(tf);
-  if(!barCache[key]){
-    try{const d=await fetch('/api/bars?tf='+tf,{cache:'no-store'}).then(r=>r.json());barCache[key]=d.bars||[];}
-    catch(_){barCache[key]=[];}
+  if(!barCache[key] || barCapped[key]){
+    try{const d=await fetch('/api/bars?tf='+tf,{cache:'no-store'}).then(r=>r.json());barCache[key]=d.bars||[];barCapped[key]=false;}
+    catch(_){ if(!barCache[key]) barCache[key]=[]; }
   }
   const rows=barCache[key]||[];
   if(!rows.length){ if(chartBarsArr.length){candleSeries.setData([]);chartBarsArr=[];} loadIndicators(tf); return; }
@@ -319,8 +320,16 @@ async function loadBars(tf){
   const unchanged=prev.length===data.length && prev.length &&
     prev[prev.length-1].time===data[data.length-1].time &&
     prev[prev.length-1].close===data[data.length-1].close;
+  const sameTf=(lastBarsKey===key)&&prev.length>0&&!chartJustInit;
+  chartJustInit=false;
   chartBarsArr=data;
-  if(!unchanged){ candleSeries.setData(data); tvChart.timeScale().fitContent(); }
+  lastBarsKey=key;
+  if(!unchanged){
+    candleSeries.setData(data);
+    /* Fit only when the dataset actually changes (first load / TF switch).
+       Refitting on every live bar used to snap the viewport back mid-pan. */
+    if(!sameTf) tvChart.timeScale().fitContent();
+  }
   loadIndicators(tf);
 }
 function renderHero(){
@@ -423,9 +432,9 @@ function renderKPI(){
   const strength=snap.structure&&snap.structure.single&&snap.structure.single.behaviour&&snap.structure.single.behaviour.strength_score||0;
   const cells=[
     ['TIME',r.ts],['SPOT',f0(idx.spot!=null?idx.spot:r.close),idx.chg>=0?'g':'r'],
-    ['FUTURE',f0(r.FUTURE)],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
+    ['FUTURE',r.FUTURE?f0(r.FUTURE):'—'],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
     ['CALL OI',(r.CALL/1e6).toFixed(2)+'M'],['PUT OI',(r.PUT/1e6).toFixed(2)+'M'],
-    ['FUT-VWAP',num(r.FUTVWAP)],['PCR',r.PCR.toFixed(2)],
+    ['FUT-VWAP',r.FUTVWAP?num(r.FUTVWAP):'<span class="n">—</span>'],['PCR',r.PCR.toFixed(2)],
     ['MARKET',mkt,'txt '+(r.PCR>1?'bull':'bear')],
     ['SIGNAL',r.SIG,'txt '+(r.SIG==='BUY'?'bull':'bear')]
   ];
@@ -484,8 +493,8 @@ function renderFlow(){
   };
   $('flowLog').innerHTML=`<table><thead><tr><th>TIME</th><th>SPOT</th><th>FUT</th><th>VWAP</th><th>DIFF</th>
     <th>V-SIG</th><th>CALL</th><th>PUT</th><th>P-C</th><th>PCR</th><th>OI</th><th>SIG</th></tr></thead><tbody>`+
-    view.map(r=>`<tr><td>${esc(r.ts)}</td><td>${f0(r.close)}</td><td>${f0(r.FUTURE)}</td><td>${f0(r.VWAP)}</td>
-      <td>${num(r.FUTVWAP)}</td><td>${vsig(r)}</td><td>${(r.CALL/1e6).toFixed(2)}M</td><td>${(r.PUT/1e6).toFixed(2)}M</td>
+    view.map(r=>`<tr><td>${esc(r.ts)}</td><td>${f0(r.close)}</td><td>${r.FUTURE?f0(r.FUTURE):'<span class="n">—</span>'}</td><td>${f0(r.VWAP)}</td>
+      <td>${r.FUTVWAP?num(r.FUTVWAP):'<span class="n">—</span>'}</td><td>${vsig(r)}</td><td>${(r.CALL/1e6).toFixed(2)}M</td><td>${(r.PUT/1e6).toFixed(2)}M</td>
       <td class="${r.DIFF>0?'r':'g'}">${r.DIFF>0?'+':''}${(r.DIFF/1e6).toFixed(2)}M</td><td>${r.PCR.toFixed(2)}</td>
       <td><span class="${r.STATE_C}">${esc(r.STATE)}</span></td>
       <td class="${r.SIG==='BUY'?'g':'r'}"><b>${r.SIG}</b></td></tr>`).join('')+`</tbody></table>`;
@@ -771,9 +780,11 @@ function applyTheme(t){
   document.documentElement.setAttribute('data-theme',t);
   $('themeBtn').textContent=t==='light'?'☀':'☾';
   if($('themeBtnTop')) $('themeBtnTop').textContent=t==='light'?'☀':'☾';
+  const mt=document.querySelector('meta[name="theme-color"]');
+  if(mt) mt.setAttribute('content',t==='light'?'#F2F2F7':'#0A0B0E');
   try{localStorage.setItem('nifty-theme',t);}catch(e){}
-  if(tvChart){tvChart.remove();tvChart=null;candleSeries=null;liveBar=null;loadBars(chartTf());}
-  if(snap) renderAll();
+  applyChartColors();                       // repaint chart in place, viewport preserved
+  if(snap) renderAll();                     // SVG minis + tables re-render with new tokens
 }
 $('themeBtn').addEventListener('click',()=>{
   const cur=document.documentElement.getAttribute('data-theme')||'light';

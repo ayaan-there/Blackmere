@@ -210,9 +210,8 @@ def pivot_levels() -> dict | None:
 
 def indicators(tf: int) -> dict:
     """VWAP from today's real 1m bars; pivot from the last prior trading day."""
-    bars = _bars_for(tf)
-    m1 = fetch_all("price_bars", filters={"day": today_str(), "tf": "1m"},
-                   order="ts.asc")
+    bars = today_bars(tf)
+    m1 = m1_bars()
     m1 = sorted(m1, key=lambda b: str(b.get("ts", "")))
     points, cum, count, ptr = [], 0.0, 0, 0
     for b in bars:
@@ -230,11 +229,17 @@ def indicators(tf: int) -> dict:
 
 
 def today_bars(tf: int) -> list:
-    """Real bars of TODAY from the store (built from 1s ticks), never REST."""
+    """Real bars of TODAY (built from 1s ticks), served from the in-process
+    mirror when possible; falls back to the store."""
+    day = today_str()
+    if tf != 1 and _ONES is not None and _ONES_DAY == day:
+        rows = _from_1s(_bucket_1s(_ONES, 1 if tf == 0 else int(tf)), day)
+    else:
+        rows = _bars_for(tf)
     out = []
-    for r in _bars_for(tf):
+    for r in rows:
         ts = str(r.get("ts", ""))
-        if not ts.startswith(today_str()):
+        if not ts.startswith(day):
             continue
         out.append({"d": ts[:10], "t": ts[11:19], "ts": ts,
                     "o": _num(r.get("o")), "h": _num(r.get("h")),
@@ -244,12 +249,109 @@ def today_bars(tf: int) -> list:
 
 def today_rows(tf: int) -> list:
     key = "1s" if tf == 1 else ("1m" if tf == 0 else str(tf))
-    return STORE.fetch("session_rows", filters={"day": today_str(), "tf": key},
+    hit = _ROWS_TTL.get(key)
+    if hit and time.time() - hit[0] < 8:
+        return hit[1]
+    rows = STORE.fetch("session_rows", filters={"day": today_str(), "tf": key},
                        order="ts.asc")
+    _ROWS_TTL[key] = (time.time(), rows)
+    return rows
 
 
 def oi_samples() -> list:
-    return STORE.fetch("oi_samples", filters={"day": today_str()}, order="ts.asc")
+    hit = _cache.get("oi_samples")
+    if hit and time.time() - hit[0] < 8:
+        return hit[1]
+    rows = STORE.fetch("oi_samples", filters={"day": today_str()}, order="ts.asc")
+    _cache["oi_samples"] = (time.time(), rows)
+    return rows
+
+
+# ---------- in-process 1s bar mirror ----------
+# The writer used to re-download every 1s bar of the day (18k+ rows, 20+
+# paginated requests) on each 10s cycle. Seeding once and syncing only the
+# tail removes that cost entirely; TF bars/rows are derived in memory.
+_ONES: list | None = None
+_ONES_DAY = ""
+_M1: list | None = None
+_M1_AT = 0.0
+_ROWS_TTL: dict[str, tuple[float, list]] = {}
+
+
+def _bucket_1s(bars: list, mins: int) -> list[list]:
+    out, cur, key = [], None, None
+    for b in bars:
+        hh, mm = [int(x) for x in str(b["t"]).split(":")[:2]]
+        k = (hh * 60 + mm) // mins * mins
+        if k != key:
+            if cur:
+                out.append(cur)
+            cur, key = [b], k
+        else:
+            cur.append(b)
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _from_1s(groups: list, day: str) -> list:
+    out = []
+    for g in groups:
+        ts = day + "T" + str(g[-1]["t"])[:5] + ":00"
+        out.append({"d": day, "t": ts[11:19], "ts": ts,
+                    "o": _num(g[0]["o"]), "h": _num(max(float(x["h"]) for x in g)),
+                    "l": _num(min(float(x["l"]) for x in g)), "c": _num(g[-1]["c"])})
+    return out
+
+
+def sync_ones() -> list:
+    """Seed today's 1s bars once, then pull only bars newer than what we hold."""
+    global _ONES, _ONES_DAY
+    day = today_str()
+    if _ONES is None or _ONES_DAY != day:
+        _ONES = fetch_all("price_bars", filters={"day": day, "tf": "1s"}, order="ts.asc")
+        _ONES_DAY = day
+        return _ONES
+    f = {"day": day, "tf": "1s"}
+    if _ONES:
+        f["ts"] = "gte." + str(_ONES[-1]["ts"])   # refresh tail (last bar mutates)
+    fresh = fetch_all("price_bars", filters=f, order="ts.asc")
+    if fresh:
+        idx = {str(b.get("ts")): i for i, b in enumerate(_ONES)}
+        for b in fresh:
+            i = idx.get(str(b.get("ts")))
+            if i is None:
+                _ONES.append(b)
+                idx[str(b.get("ts"))] = len(_ONES) - 1
+            else:
+                _ONES[i] = b
+    return _ONES
+
+
+def ones_day() -> str:
+    return _ONES_DAY
+
+
+def m1_bars() -> list:
+    global _M1, _M1_AT
+    if _M1 is not None and time.time() - _M1_AT < 10:
+        return _M1
+    _M1 = fetch_all("price_bars", filters={"day": today_str(), "tf": "1m"},
+                    order="ts.asc")
+    _M1_AT = time.time()
+    return _M1
+
+
+def invalidate_rows(tf_key: str | None = None):
+    if tf_key:
+        _ROWS_TTL.pop(tf_key, None)
+    else:
+        _ROWS_TTL.clear()
+
+
+def invalidate_oi():
+    _cache.pop("oi_samples", None)
+    _cache.pop("oi", None)
 
 
 def _num(v):
@@ -363,11 +465,20 @@ def structure_payload() -> dict:
 
 
 def bootstrap_payload() -> dict:
-    """One payload for all viewers. The writer caches this in app_cache."""
+    """One payload for all viewers. The writer caches this in app_cache.
+    1s bars are capped to the last hour so the cached blob (written every
+    cycle) stays small; the full 1s history is fetched on demand from
+    /api/bars when the 1S tab is opened."""
     all_tf = (0, 1) + TFS
     snap = snapshot(3)
+    bars = {}
+    for tf in all_tf:
+        v = today_bars(tf)
+        if tf == 1:
+            v = v[-3600:]
+        bars[_tf_key(tf)] = v
     return {"snapshot": snap,
-            "bars": {_tf_key(tf): today_bars(tf) for tf in all_tf},
+            "bars": bars,
             "rows_by_tf": {_tf_key(tf): today_rows(tf) for tf in all_tf},
             "indicators": {_tf_key(tf): indicators(tf) for tf in all_tf},
             "structure": structure_payload(),
