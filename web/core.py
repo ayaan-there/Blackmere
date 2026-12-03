@@ -229,13 +229,17 @@ def indicators(tf: int) -> dict:
 
 
 def today_bars(tf: int) -> list:
-    """Real bars of TODAY (built from 1s ticks), served from the in-process
-    mirror when possible; falls back to the store."""
+    """Real bars of TODAY. 1s comes from the in-process mirror; higher TFs
+    are bucketed from the 1m timeline (closed + live) with stable
+    bucket-start labels. Never REST."""
     day = today_str()
-    if tf != 1 and _ONES is not None and _ONES_DAY == day:
-        rows = _from_1s(_bucket_1s(_ONES, 1 if tf == 0 else int(tf)), day)
+    if tf == 1:
+        if _ONES is not None and _ONES_DAY == day:
+            return list(_ONES)
+        rows = _bars_for(1)
     else:
-        rows = _bars_for(tf)
+        mins = 1 if tf == 0 else int(tf)
+        rows = _from_1m(_bucket_1s(m1_series(), mins), day, mins)
     out = []
     for r in rows:
         ts = str(r.get("ts", ""))
@@ -294,10 +298,25 @@ def _bucket_1s(bars: list, mins: int) -> list[list]:
     return out
 
 
-def _from_1s(groups: list, day: str) -> list:
+def _bucket_start(t: str, mins: int) -> str:
+    """Bucket-START label (HH:MM). Stable for open buckets, so a bucket keeps
+    one row while it forms and live ticks merge into the same candle."""
+    hh, mm = [int(x) for x in str(t).split(":")[:2]]
+    k = (hh * 60 + mm) // mins * mins
+    return f"{k // 60:02d}:{k % 60:02d}"
+
+
+def _map_bar(b: dict) -> dict:
+    ts = str(b.get("ts", ""))
+    return {"d": ts[:10], "t": ts[11:19], "ts": ts,
+            "o": _num(b.get("o")), "h": _num(b.get("h")),
+            "l": _num(b.get("l")), "c": _num(b.get("c"))}
+
+
+def _from_1m(groups: list, day: str, mins: int) -> list:
     out = []
     for g in groups:
-        ts = day + "T" + str(g[-1]["t"])[:5] + ":00"
+        ts = day + "T" + _bucket_start(g[0]["t"], mins) + ":00+05:30"
         out.append({"d": day, "t": ts[11:19], "ts": ts,
                     "o": _num(g[0]["o"]), "h": _num(max(float(x["h"]) for x in g)),
                     "l": _num(min(float(x["l"]) for x in g)), "c": _num(g[-1]["c"])})
@@ -305,11 +324,14 @@ def _from_1s(groups: list, day: str) -> list:
 
 
 def sync_ones() -> list:
-    """Seed today's 1s bars once, then pull only bars newer than what we hold."""
+    """Seed today's 1s bars once, then pull only bars newer than what we hold.
+    Mirror rows are normalized (d/t/ts/o/h/l/c) so every consumer sees the
+    same shape whether it came from the store or the feed."""
     global _ONES, _ONES_DAY
     day = today_str()
     if _ONES is None or _ONES_DAY != day:
-        _ONES = fetch_all("price_bars", filters={"day": day, "tf": "1s"}, order="ts.asc")
+        _ONES = [_map_bar(b) for b in
+                 fetch_all("price_bars", filters={"day": day, "tf": "1s"}, order="ts.asc")]
         _ONES_DAY = day
         return _ONES
     f = {"day": day, "tf": "1s"}
@@ -317,14 +339,15 @@ def sync_ones() -> list:
         f["ts"] = "gte." + str(_ONES[-1]["ts"])   # refresh tail (last bar mutates)
     fresh = fetch_all("price_bars", filters=f, order="ts.asc")
     if fresh:
-        idx = {str(b.get("ts")): i for i, b in enumerate(_ONES)}
+        idx = {b["ts"]: i for i, b in enumerate(_ONES)}
         for b in fresh:
-            i = idx.get(str(b.get("ts")))
+            m = _map_bar(b)
+            i = idx.get(m["ts"])
             if i is None:
-                _ONES.append(b)
-                idx[str(b.get("ts"))] = len(_ONES) - 1
+                _ONES.append(m)
+                idx[m["ts"]] = len(_ONES) - 1
             else:
-                _ONES[i] = b
+                _ONES[i] = m
     return _ONES
 
 
@@ -340,6 +363,43 @@ def m1_bars() -> list:
                     order="ts.asc")
     _M1_AT = time.time()
     return _M1
+
+
+def invalidate_m1():
+    global _M1, _M1_AT
+    _M1 = None
+    _M1_AT = 0.0
+
+
+def m1_series() -> list:
+    """Today's 1m timeline: closed bars from the store (including any Angel
+    One backfill), minutes missing from the store rebuilt from the real 1s
+    mirror, and the live current-minute bar from the mirror. Higher TFs are
+    bucketed from this so history captured before a late wake-up flows into
+    every chart."""
+    day = today_str()
+    merged = {str(b.get("ts")): b for b in m1_bars()}
+    if _ONES is not None and _ONES_DAY == day and _ONES:
+        for g in _bucket_1s(_ONES, 1):
+            ts = day + "T" + _bucket_start(g[0]["t"], 1) + ":00+05:30"
+            if ts not in merged:                     # fill gaps from real ticks
+                merged[ts] = {"day": day, "tf": "1m", "ts": ts,
+                              "o": g[0]["o"], "h": max(float(x["h"]) for x in g),
+                              "l": min(float(x["l"]) for x in g), "c": g[-1]["c"]}
+        g = _bucket_1s(_ONES, 1)[-1]
+        ts = day + "T" + _bucket_start(g[0]["t"], 1) + ":00+05:30"
+        merged[ts] = {"day": day, "tf": "1m", "ts": ts,   # live minute wins
+                      "o": g[0]["o"], "h": max(float(x["h"]) for x in g),
+                      "l": min(float(x["l"]) for x in g), "c": g[-1]["c"]}
+    out = []
+    for ts in sorted(merged):
+        b = merged[ts]
+        if not str(b.get("ts", "")).startswith(day):
+            continue
+        out.append({"d": day, "t": str(b["ts"])[11:19], "ts": str(b["ts"]),
+                    "o": _num(b.get("o")), "h": _num(b.get("h")),
+                    "l": _num(b.get("l")), "c": _num(b.get("c"))})
+    return out
 
 
 def invalidate_rows(tf_key: str | None = None):

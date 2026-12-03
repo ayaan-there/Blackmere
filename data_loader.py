@@ -268,6 +268,37 @@ def fetch_futures_ltp(ttl: int = 60):
     return None
 
 
+def fetch_today_1m_candles(day: str | None = None):
+    """REAL NIFTY 50 one-minute candles for TODAY via Angel One getCandleData.
+    Used to backfill the morning after a late wake-up (Render spin-down)."""
+    if not (config.LIVE_ENABLED and config.all_credentials_present()):
+        return None
+    try:
+        from datetime import datetime as _dt
+        obj = _smart_connect()
+        day = day or _dt.now().strftime("%Y-%m-%d")
+        payload = {"exchange": "NSE", "symboltoken": "99926000",
+                   "symbolToken": "99926000", "interval": "ONE_MINUTE",
+                   "fromdate": f"{day} 09:15", "todate": f"{day} 15:30"}
+        r = obj.getCandleData(payload)
+        data = (r.get("data") if isinstance(r, dict) else r) or []
+        out = []
+        for c in data:
+            try:
+                ts = str(c[0])
+                if len(ts) == 19:
+                    ts += "+05:30"
+                out.append({"day": day, "tf": "1m", "ts": ts,
+                            "o": float(c[1]), "h": float(c[2]),
+                            "l": float(c[3]), "c": float(c[4])})
+            except (TypeError, ValueError, IndexError):
+                continue
+        return out
+    except Exception as exc:  # noqa: BLE001
+        print(f"[candles 1m] {exc}")
+        return None
+
+
 def fetch_live_oi_chain(spot: float | None = None, max_strikes: int = 8) -> pd.DataFrame | None:
     """LIVE option chain WITH real open interest via Angel One getMarketData(FULL)."""
     if not (config.LIVE_ENABLED and config.all_credentials_present()):

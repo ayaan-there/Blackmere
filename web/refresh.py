@@ -16,12 +16,6 @@ IST = timezone(timedelta(hours=5, minutes=30))
 _last_oi = 0.0
 
 
-def _iso(minute_label: str) -> str:
-    now = datetime.now(IST)
-    hh, mm = [int(x) for x in minute_label.split(":")[:2]]
-    return now.replace(hour=hh, minute=mm, second=0, microsecond=0).isoformat()
-
-
 def _nearest_oi(samples: list, stamp: str) -> dict:
     prior = [s for s in samples if str(s.get("ts", "")) <= stamp]
     return (prior[-1] if prior else (samples[-1] if samples else {}))
@@ -147,6 +141,59 @@ def _fut_for(stamp: str, tf_key: str) -> float:
     return 0.0
 
 
+_PURGED_DAY = ""
+_BACKFILL_STATE = ""
+
+
+def _purge_tf_rows():
+    """Once-per-day repair: the pre-fix writer left walking-label trail rows
+    (partial-bucket snapshots) under 3/5/9/15. They carry no information the
+    real 1s/1m data lacks, so they are deleted and rebuilt from it."""
+    global _PURGED_DAY
+    day = core.today_str()
+    if _PURGED_DAY == day or not core.market_open() or core.PREVIEW_DAY:
+        return
+    _PURGED_DAY = day
+    for tf_key in tuple(str(t) for t in core.TFS):
+        STORE.delete("price_bars", {"day": day, "tf": tf_key})
+        STORE.delete("session_rows", {"day": day, "tf": tf_key})
+        for k in [k for k in list(_WRITTEN_BARS) if k[0] == tf_key]:
+            _WRITTEN_BARS.pop(k, None)
+        for k in [k for k in list(_WRITTEN_ROWS) if k[0] == tf_key]:
+            _WRITTEN_ROWS.pop(k, None)
+    core.invalidate_rows()
+    print(f"[refresh] purged trail rows for {day} (tf 3/5/9/15)", flush=True)
+
+
+def _backfill_1m():
+    """When the service wakes after the open (Render spin-down), the tick
+    feed only captures from wake time. Fill the gap with REAL Angel One
+    one-minute candles so charts start at 09:15, not at wake time."""
+    global _BACKFILL_STATE
+    if _BACKFILL_STATE or not core.market_open() or core.PREVIEW_DAY:
+        return
+    ones = core.sync_ones()
+    if not ones:
+        return
+    _BACKFILL_STATE = "done"
+    first = str(ones[0]["ts"])[11:16]
+    if first <= "09:16":
+        return                                   # captured from the open
+    try:
+        candles = data_loader.fetch_today_1m_candles()
+    except Exception:
+        candles = None
+    if not candles:
+        print("[refresh] wake-up backfill: no 1m candles available", flush=True)
+        return
+    existing = {str(b.get("ts")) for b in core.m1_bars()}
+    new = [c for c in candles if c["ts"] not in existing]
+    if new:
+        STORE.upsert("price_bars", new)
+        core.invalidate_m1()
+    print(f"[refresh] backfilled {len(new)} 1m candles (wake was {first})", flush=True)
+
+
 def _diff_rows(tf_key: str, rows: list) -> int:
     changed = []
     for row in rows:
@@ -177,8 +224,10 @@ def _diff_bars(tf_key: str, bars: list) -> int:
 
 
 def _rows_cycle():
+    _purge_tf_rows()
     _seed_written()
     _load_fut_samples()
+    _backfill_1m()
     fut = data_loader.fetch_futures_ltp()
     _record_fut(fut)
     core.sync_ones()
@@ -219,23 +268,26 @@ def _rows_cycle():
                      "sig": "BUY" if pcr > 1 else "SELL", "oi_as_of": stamp})
     _diff_rows("1s", rows)
 
-    # All other timeframes are aggregated from the in-process 1s mirror —
-    # zero per-cycle DB reads; only genuinely changed rows are uploaded.
-    src = core.today_bars(1)
-    if not src:
+    # All higher timeframes are bucketed from the 1m timeline (closed bars
+    # incl. backfill + the live minute from the 1s mirror). Buckets carry
+    # their START stamp: it never moves while the bucket forms, so one row
+    # per bucket is written and live ticks merge into the open candle.
+    src1m = core.m1_series()
+    if not src1m:
         return
     for tf in (0,) + core.TFS:
         tf_key = "1m" if tf == 0 else str(tf)
-        groups = core._bucket_1s(src, 1 if tf == 0 else tf)
-        bars = [{"day": day, "tf": tf_key, "ts": _iso(g[-1]["t"]),
+        mins = 1 if tf == 0 else tf
+        groups = core._bucket_1s(src1m, mins)
+        bars = [{"day": day, "tf": tf_key,
+                 "ts": day + "T" + core._bucket_start(g[0]["t"], mins) + ":00+05:30",
                  "o": float(g[0]["o"]), "h": max(float(x["h"]) for x in g),
                  "l": min(float(x["l"]) for x in g),
                  "c": float(g[-1]["c"])} for g in groups]
         _diff_bars(tf_key, bars)
         srows = []
         for grp in groups:
-            label = grp[-1]["t"]
-            stamp = _iso(label)
+            stamp = day + "T" + core._bucket_start(grp[0]["t"], mins) + ":00+05:30"
             close = float(grp[-1]["c"])
             vals = [(float(b["h"]) + float(b["l"]) + float(b["c"])) / 3 for b in grp]
             vwap = sum(vals) / len(vals)
@@ -266,6 +318,7 @@ def _rows_cycle():
                           "oi_as_of": str(s.get("ts", ""))})
         _diff_rows(tf_key, srows)
     core.invalidate_rows()
+    core.invalidate_m1()
 
 
 def _snapshot_loop():

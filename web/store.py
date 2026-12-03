@@ -17,6 +17,8 @@ import requests
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_FILE = ROOT / "data" / "cache" / "cloud_store.json"
 TABLES = ("price_bars", "oi_samples", "session_rows", "app_cache")
+_KEYS = {"price_bars": ("day", "tf", "ts"), "session_rows": ("day", "tf", "ts"),
+         "oi_samples": ("day", "ts"), "app_cache": ("key",)}
 _OPS = ("gte.", "gt.", "lte.", "lt.")
 _LOCK = threading.Lock()
 
@@ -115,12 +117,12 @@ class Store:
         if not self.enabled:
             with _LOCK:
                 existing = self._local.setdefault(table, [])
-                keys = {k for k in rows[0] if k not in ("updated_at",)}
+                keyf = _KEYS.get(table) or tuple(sorted(rows[0]))
                 idx = {}
                 for i, r in enumerate(existing):
-                    idx[tuple(r.get(k) for k in sorted(keys))] = i
+                    idx[tuple(str(r.get(k)) for k in keyf)] = i
                 for row in rows:
-                    ik = tuple(row.get(k) for k in sorted(keys))
+                    ik = tuple(str(row.get(k)) for k in keyf)
                     if ik in idx:
                         existing[idx[ik]] = row
                     else:
@@ -132,6 +134,29 @@ class Store:
             r = requests.post(f"{self.url}/rest/v1/{table}",
                               headers=self._headers("resolution=merge-duplicates,return=minimal"),
                               json=rows, timeout=(6, 20))
+            return r.ok
+        except Exception:
+            return False
+
+    def delete(self, table: str, filters: dict) -> bool:
+        if table not in TABLES or not filters:
+            return False
+        if not self.enabled:
+            with _LOCK:
+                rows = self._local.get(table, [])
+                self._local[table] = [r for r in rows
+                                      if not all(self._match(r, k, v)
+                                                 for k, v in filters.items())]
+                self._save_local()
+            return True
+        try:
+            params = {}
+            for k, v in filters.items():
+                sv = str(v)
+                params[k] = sv if sv.startswith(_OPS) else "eq." + sv
+            r = requests.delete(f"{self.url}/rest/v1/{table}",
+                                headers=self._headers(), params=params,
+                                timeout=(6, 20))
             return r.ok
         except Exception:
             return False
