@@ -61,11 +61,11 @@ const adr = (a,b) => (a!=null && b!=null && Number(b)!==0)
 function updateStatusFromSnap(){
   if(!snap) return;
   const empty=!snap.rows||!snap.rows.length;
-  if(empty) setStatus('● NO DATA','rec');
-  else if(String(snap.source||'').startsWith('PREVIEW')) setStatus('● PREVIEW','rec');
-  else if((snap.bar_age_s??0)>600) setStatus('● DELAYED','err');
-  else if(snap.source==='TODAY · LIVE') setStatus('● LIVE','');
-  else setStatus('● NO DATA','rec');
+  if(empty) setStatus('STALE','rec');
+  else if(String(snap.source||'').startsWith('PREVIEW')) setStatus('PREVIEW','rec');
+  else if((snap.bar_age_s??0)>600) setStatus('DELAYED','err');
+  else if(snap.source==='TODAY · LIVE') setStatus('LIVE','');
+  else setStatus('STALE','rec');
 }
 async function loadBootstrap(silent){
   if(bootstrapLoading) return;
@@ -86,7 +86,7 @@ async function loadBootstrap(silent){
     loadBars(chartTf());
     updateStatusFromSnap();
   }catch(e){
-    if(!silent){ setStatus('● OFFLINE','err'); }
+    if(!silent){ setStatus('OFFLINE','err'); }
   }finally{ bootstrapLoading=false; }
 }
 async function load(tf){

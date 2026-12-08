@@ -50,11 +50,9 @@ button{font:inherit;color:inherit}
   color:var(--blue);font-size:calc(9px*var(--fs));font-weight:700}
 .brand{font-weight:600;font-size:11px;letter-spacing:.11em;text-transform:uppercase;color:var(--text)}
 .topline{display:flex;align-items:center;gap:8px;font-size:calc(10px*var(--fs));color:var(--text-2)}
-.status{font-family:'JetBrains Mono',monospace;font-size:calc(10px*var(--fs));font-weight:600;letter-spacing:.04em;
-  padding:2px 8px;border-radius:999px;border:1px solid color-mix(in srgb,var(--green) 22%,transparent);
-  background:color-mix(in srgb,var(--green) 10%,transparent);color:var(--green)}
-.status.rec,.status.err{color:var(--orange);border-color:color-mix(in srgb,var(--orange) 25%,transparent);
-  background:color-mix(in srgb,var(--orange) 10%,transparent)}
+.status{font-family:'JetBrains Mono',monospace;font-size:calc(10px*var(--fs));font-weight:600;letter-spacing:.06em;
+  padding:0;border:0;background:transparent;color:var(--green)}
+.status.rec,.status.err{color:var(--orange)}
 
 /* ---------- master grid: 12 columns, left 8 / right 4 ---------- */
 .shell{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));
