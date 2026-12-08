@@ -195,7 +195,7 @@ function initChart(){
     crosshair:{mode:LightweightCharts.CrosshairMode.Normal,
                vertLine:{color:c.text,labelBackgroundColor:c.text},
                horzLine:{color:c.text,labelBackgroundColor:c.text}},
-    handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:false},
+    handleScroll:{mouseWheel:true,pressedMouseMove:true,horzTouchDrag:true,vertTouchDrag:true},
     handleScale:{mouseWheel:true,pinch:true,axisPressedMouseMove:true},
     localization:{timeFormatter:p=>fmtTime(p.time)}
   });
