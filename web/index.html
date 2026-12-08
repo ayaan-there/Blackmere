@@ -1142,8 +1142,7 @@ function renderDecision(){
   main.className='decision-main '+(buy?'buy':'sell');
   detail.textContent=`PCR ${(+r.PCR||0).toFixed(2)} ${buy?'>':'<'} 1 · ENTRY ${f0(entry)} · SL ₹${f0(sl)} · TARGET ₹${f0(target)} · R:R 2:1`;
   const src=String(snap.source||'');
-  caveat.textContent=src.startsWith('PREVIEW')?'PREVIEW · not for live orders':
-    (src==='NO DATA'||src==='OFFLINE')?'NO LIVE DATA · verify before trading':'';
+  caveat.textContent=src.startsWith('PREVIEW')?'PREVIEW · not for live orders':'';
 }
 /* Timeframe-driven panels: KPI, hero candles, signal cards, minigraphs, flow log */
 function renderDynamic(){
