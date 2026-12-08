@@ -230,6 +230,11 @@ function initChart(){
   const clearPress=()=>{clearTimeout(pressTimer);};
   host.addEventListener('touchend',e=>{
     clearPress();
+    /* A pinch ends with two touchend events. Without this guard the second
+       one looks like a double-tap and fitContent() wipes the pinch zoom. */
+    if((e.changedTouches&&e.changedTouches.length!==1)||e.touches.length){
+      lastTap=0; return;
+    }
     const now=Date.now();
     if(now-lastTap<320){ pinnedTip=false; if(tvChart) tvChart.timeScale().fitContent(); }
     lastTap=now;
@@ -448,6 +453,7 @@ function renderKPI(){
     $('kpi').innerHTML=labels.map((l,i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v n">—</div></div>`).join('');
     $('spot').textContent='—'; $('chg').textContent='—'; $('chg').className='hero-chg';
     if($('heroFut')) $('heroFut').textContent='—';
+  if($('futChg')){ $('futChg').textContent='—'; $('futChg').className='hero-fut-chg n'; }
     if($('pivotNote')) $('pivotNote').innerHTML='Awaiting today\'s first real tick';
     return;
   }
@@ -459,6 +465,17 @@ function renderKPI(){
   $('kpi').innerHTML=cells.map(([l,v,c],i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v ${c||''}">${v}</div></div>`).join('');
   $('spot').textContent=f0(idx.spot!=null?idx.spot:r.close);
   if($('heroFut')) $('heroFut').textContent=r.FUTURE?f0(r.FUTURE):'—';
+  /* Futures change since the first REAL futures price recorded today. */
+  const fut=(snap.rows||[]).map(x=>+x.FUTURE||0).filter(v=>v>0);
+  if($('futChg')){
+    if(fut.length>=2 && fut[0]>0){
+      const pct=(fut[fut.length-1]/fut[0]-1)*100;
+      $('futChg').textContent=`${pct>=0?'+':''}${f2(pct)}%`;
+      $('futChg').className='hero-fut-chg '+(pct>=0?'':'r');
+    }else{
+      $('futChg').textContent='—'; $('futChg').className='hero-fut-chg n';
+    }
+  }
   $('chg').textContent=idx.chg!=null?`${idx.chg>=0?'+':''}${f2(idx.chg)}%`:'—';
   $('chg').className='hero-chg '+(idx.chg>=0?'':'r');
   const spot=idx.spot!=null?idx.spot:r.close;
