@@ -641,6 +641,10 @@ document.addEventListener('click',e=>{
     $('indPanel').hidden=true;
     if($('indBtn')) $('indBtn').setAttribute('aria-expanded','false');
   }
+  if($('settingsPanel') && !$('settingsPanel').hidden &&
+     !e.target.closest('#settingsPanel') && !e.target.closest('#settingsBtn') && !e.target.closest('#colorPicker')){
+    $('settingsPanel').hidden=true;
+  }
 });
 initIndicatorsUI();
 
