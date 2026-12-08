@@ -110,7 +110,7 @@ button{font:inherit;color:inherit}
 .k.reserved{opacity:.45;border-style:dashed}
 
 /* ---------- signal cards ---------- */
-.siggrid{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.siggrid{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sig{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:7px 10px;min-width:0}
 .sig-top{display:flex;justify-content:space-between;align-items:center}
 .sig-label{font-size:calc(8px*var(--fs));font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);
@@ -576,7 +576,6 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   <button class="dock-btn" data-min="5">5M</button>
   <button class="dock-btn" data-min="9">9M</button>
   <button class="dock-btn" data-min="15">15M</button>
-  <button class="dock-btn round" id="themeBtn" title="Toggle light / dark">☀</button>
 </nav>
 
 <script>
@@ -823,9 +822,12 @@ function initChart(){
   host.addEventListener('touchmove',clearPress,{passive:true});
   host.addEventListener('touchcancel',()=>{clearPress();pinnedTip=false;},{passive:true});
 }
+let lastPivotPhone=null;
 function syncChartFont(){
   if(!tvChart) return;
   try{ tvChart.applyOptions({layout:{fontSize:Math.round(12*currentFs)}}); }catch(e){}
+  const phone=window.matchMedia('(max-width:600px)').matches;
+  if(lastPivotPhone!==phone) applyIndicators();   // pivot line style per device
 }
 let chartResizeTimer=null;
 function scheduleChartResize(){
@@ -864,13 +866,17 @@ function applyIndicators(){
   const pv=indData&&indData.pivot;
   if(pv){
     const c=chartTheme();
+    /* 1px dotted pivots survive on desktop but vanish on phone screens;
+       phones get 2px dashed so the lines are actually visible on the chart. */
+    const phone=window.matchMedia('(max-width:600px)').matches;
+    lastPivotPhone=phone;
     PIVOT_KEYS.forEach(k=>{
       if(!indState.pivot[k]||!isFinite(+pv[k])) return;
       try{
         pivotLines[k]=candleSeries.createPriceLine({
-          price:+pv[k], lineWidth:1,
-          color:COLOR.pivot||((k==='P')?c.text:(k[0]==='R'?c.down:c.up)),
-          lineStyle:LightweightCharts.LineStyle.Dotted,
+          price:+pv[k], lineWidth:phone?2:1,
+          color:COLOR.pivot||((k==='P')?(phone?(cssv('--blue')||c.text):c.text):(k[0]==='R'?c.down:c.up)),
+          lineStyle:phone?LightweightCharts.LineStyle.Dashed:LightweightCharts.LineStyle.Dotted,
           axisLabelVisible:true, title:k});
       }catch(_){}
     });
@@ -986,8 +992,7 @@ function updateLiveSpot(p){
     $('chg').textContent=`${pct>=0?'+':''}${f2(pct)}%`;
     $('chg').className='hero-chg '+(pct>=0?'':'r');
   }
-  const kpi=document.querySelectorAll('.k');
-  if(kpi[1]) kpi[1].querySelector('.v').textContent=f0(p);
+  /* SPOT is no longer a KPI cell - the hero value above is the only spot. */
 }
 function openSSE(){
   if(tickSource || !window.EventSource) return;
@@ -1011,7 +1016,7 @@ function openTickFeed(){
 function renderKPI(){
   const r=snap.rows[snap.rows.length-1], idx=snap.index||{};
   if(!r){
-    const labels=['TIME','SPOT','FUTURE','VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','PCR','MARKET','SIGNAL'];
+    const labels=['FUTURE','VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','MARKET','SIGNAL'];
     $('kpi').innerHTML=labels.map((l,i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v n">—</div></div>`).join('');
     $('spot').textContent='—'; $('chg').textContent='—'; $('chg').className='hero-chg';
     if($('pivotNote')) $('pivotNote').innerHTML='Awaiting today\'s first real tick';
@@ -1023,10 +1028,9 @@ function renderKPI(){
   const mkt=st&&st.state?(smap[st.state]||'MIXED'):(r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING');
   const strength=snap.structure&&snap.structure.single&&snap.structure.single.behaviour&&snap.structure.single.behaviour.strength_score||0;
   const cells=[
-    ['TIME',r.ts],['SPOT',f0(idx.spot!=null?idx.spot:r.close),idx.chg>=0?'g':'r'],
-    ['FUTURE',r.FUTURE?f0(r.FUTURE):'—'],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
+    ['FUTURE',r.FUTURE?f0(r.FUTURE):'-'],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
     ['CALL OI',(r.CALL/1e6).toFixed(2)+'M'],['PUT OI',(r.PUT/1e6).toFixed(2)+'M'],
-    ['FUT-VWAP',r.FUTVWAP?num(r.FUTVWAP):'<span class="n">—</span>'],['PCR',r.PCR.toFixed(2)],
+    ['FUT-VWAP',r.FUTVWAP?num(r.FUTVWAP):'<span class="n">-</span>'],
     ['MARKET',mkt,'txt '+(r.PCR>1?'bull':'bear')],
     ['SIGNAL',r.SIG,'txt '+(r.SIG==='BUY'?'bull':'bear')]
   ];
@@ -1041,7 +1045,7 @@ function renderKPI(){
 function renderSignals(){
   const r=snap.rows[snap.rows.length-1], m=snap.most_active||{}, b=snap.breadth||[];
   if(!r){
-    const cards=[['s1','↕','MOST ACTIVE OI'],['s2','%','PUT/CALL SENTIMENT'],
+    const cards=[['s1','↕','MOST ACTIVE OI'],
                  ['s3','↗','MARKET STRUCTURE'],['s4','◎','ALGORITHMIC SIGNAL']];
     $('signalCards').innerHTML=cards.map(([cls,ic,label],i)=>
       `<div class="sig ${cls}" data-recolor="sig-${i}"><div class="sig-top"><span class="sig-label">${label}</span>
@@ -1052,7 +1056,6 @@ function renderSignals(){
   const state=st&&st.state?st.state:(r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING');
   const cards=[
     ['s1','↕','MOST ACTIVE OI',esc(m.result||'—'),`CE ${(m.ce||[]).length} · PE ${(m.pe||[]).length}`,'A'],
-    ['s2','%','PCR / SIGNAL',r.PCR.toFixed(2),`${r.SIG} · ${r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING'}`,'P'],
     ['s3','↗','MARKET STRUCTURE',state,`strength ${strength||'—'}${st?' · '+st.price_change_pct.toFixed(3)+'%':''}`,'B'],
     ['s4','◎','ALGORITHMIC SIGNAL',(strength>=50?'STRONG ':'')+(r.SIG==='BUY'?'BUY':'SELL'),
       `PCR ${r.PCR.toFixed(2)} · ${r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING'}`,'G']
@@ -1370,7 +1373,6 @@ applyFontScale();
 
 function applyTheme(t){
   document.documentElement.setAttribute('data-theme',t);
-  $('themeBtn').textContent=t==='light'?'☀':'☾';
   if($('themeBtnTop')) $('themeBtnTop').textContent=t==='light'?'☀':'☾';
   const mt=document.querySelector('meta[name="theme-color"]');
   if(mt) mt.setAttribute('content',t==='light'?'#F2F2F7':'#0A0B0E');
@@ -1378,10 +1380,6 @@ function applyTheme(t){
   applyChartColors();                       // repaint chart in place, viewport preserved
   if(snap) renderAll();                     // SVG minis + tables re-render with new tokens
 }
-$('themeBtn').addEventListener('click',()=>{
-  const cur=document.documentElement.getAttribute('data-theme')||'light';
-  applyTheme(cur==='light'?'dark':'light');
-});
 if($('themeBtnTop')) $('themeBtnTop').addEventListener('click',()=>{
   const cur=document.documentElement.getAttribute('data-theme')||'light';
   applyTheme(cur==='light'?'dark':'light');

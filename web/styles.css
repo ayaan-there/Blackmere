@@ -101,7 +101,7 @@ button{font:inherit;color:inherit}
 .k.reserved{opacity:.45;border-style:dashed}
 
 /* ---------- signal cards ---------- */
-.siggrid{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.siggrid{flex:0 0 auto;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .sig{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:7px 10px;min-width:0}
 .sig-top{display:flex;justify-content:space-between;align-items:center}
 .sig-label{font-size:calc(8px*var(--fs));font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--text-3);
