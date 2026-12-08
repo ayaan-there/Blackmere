@@ -703,13 +703,17 @@ function seriesChart(svg, series, opts){
   // series: [{values,color}]  opts: {ref, grid, yLabels, height, xLabels}
   const el=$(svg); if(!el) return;
   const W=300,H=opts.height||120,P=6;
-  const all=series.flatMap(s=>s.values).filter(v=>Number.isFinite(v));
+  /* Scale from the points we actually draw (last 45). Using the full input
+     length here stretched the line into half the box and squashed its Y. */
+  const shown=Math.min(45,Math.max(1,...series.map(s=>s.values.length)));
+  const shownValues=series.map(s=>s.values.slice(-shown));
+  const all=shownValues.flat().filter(v=>Number.isFinite(v));
   if(!all.length) return;
   let lo=Math.min(...all, opts.ref==null?Infinity:opts.ref);
   let hi=Math.max(...all, opts.ref==null?-Infinity:opts.ref);
   if(hi-lo<0.0001) hi=lo+1;
   const pad=(hi-lo)*0.12; lo-=pad; hi+=pad;
-  const x=i=>P+i*(W-2*P)/Math.max(1,Math.max(...series.map(s=>s.values.length))-1);
+  const x=i=>shown===1?W/2:P+i*(W-2*P)/(shown-1);
   const y=v=>H-P-(v-lo)*(H-2*P)/(hi-lo);
   const grid=opts.grid||cssv('--line')||'rgba(120,140,180,.2)';
   const muted=cssv('--muted')||'#6B7A99';
@@ -718,8 +722,8 @@ function seriesChart(svg, series, opts){
     s+=`<line x1="0" y1="${gy}" x2="${W}" y2="${gy}" stroke="${grid}" stroke-width="1"/>`; }
   if(opts.ref!=null){ const ry=y(opts.ref);
     s+=`<line x1="0" y1="${ry}" x2="${W}" y2="${ry}" stroke="${cssv('--amber')||'#A97000'}" stroke-dasharray="4 4" stroke-width="1"/>`; }
-  for(const ser of series){
-    const v=ser.values.slice(-45);
+  for(const [si,ser] of series.entries()){
+    const v=shownValues[si];
     if(!v.length) continue;
     const pts=v.map((n,i)=>`${x(i).toFixed(1)},${y(n).toFixed(1)}`).join(' ');
     if(opts.fill) s+=`<polygon points="${pts} ${x(v.length-1).toFixed(1)},${H-P} ${x(0).toFixed(1)},${H-P}" fill="${ser.color}" fill-opacity="0.13"/>`;
@@ -728,10 +732,11 @@ function seriesChart(svg, series, opts){
   if(opts.yLabels){
     const bg=opts.labelBg||cssv('--panel')||'#fff';
     const tw=hi.toFixed(2).length*5.2+4;
-    s+=`<rect x="0" y="2" width="${tw}" height="11" rx="3" fill="${bg}" fill-opacity=".85"/>`;
-    s+=`<rect x="0" y="${H-10}" width="${tw}" height="11" rx="3" fill="${bg}" fill-opacity=".85"/>`;
-    s+=`<text x="2" y="11" fill="${muted}" font-size="8" font-family="IBM Plex Mono,monospace">${hi.toFixed(2)}</text>`;
-    s+=`<text x="2" y="${H-2}" fill="${muted}" font-size="8" font-family="IBM Plex Mono,monospace">${lo.toFixed(2)}</text>`;
+    const lx=W-tw-4;                       // right-aligned value badges
+    s+=`<rect x="${lx}" y="2" width="${tw+2}" height="11" rx="3" fill="${bg}" fill-opacity=".85"/>`;
+    s+=`<rect x="${lx}" y="${H-10}" width="${tw+2}" height="11" rx="3" fill="${bg}" fill-opacity=".85"/>`;
+    s+=`<text x="${lx+2}" y="11" fill="${muted}" font-size="8" font-family="IBM Plex Mono,monospace">${hi.toFixed(2)}</text>`;
+    s+=`<text x="${lx+2}" y="${H-2}" fill="${muted}" font-size="8" font-family="IBM Plex Mono,monospace">${lo.toFixed(2)}</text>`;
   }
   el.setAttribute('viewBox',`0 0 ${W} ${H}`);
   el.innerHTML=s;
@@ -740,6 +745,7 @@ function seriesChart(svg, series, opts){
 let currentFs=1, pinnedTip=false;
 let tvChart=null, candleSeries=null, liveBar=null, lastTickAt=0, chartSecs=false;
 let lastBarsKey=null, chartJustInit=false;
+const tfRanges={};                       // per-timeframe zoom/pan memory
 const barCache={}, barCapped={}, chartBars={};
 const PIVOT_KEYS=['P','R1','S1','R2','S2','R3','S3'];
 let vwapSeries=null, pivotLines={}, indData=null, chartBarsArr=[];
@@ -919,14 +925,27 @@ async function loadBars(tf){
     prev[prev.length-1].time===data[data.length-1].time &&
     prev[prev.length-1].close===data[data.length-1].close;
   const sameTf=(lastBarsKey===key)&&prev.length>0&&!chartJustInit;
+  let visible=null;
+  try{ visible=tvChart.timeScale().getVisibleLogicalRange(); }catch(e){}
+  if(visible&&lastBarsKey&&lastBarsKey!==key) tfRanges[lastBarsKey]=visible;
   chartJustInit=false;
   chartBarsArr=data;
   lastBarsKey=key;
   if(!unchanged){
     candleSeries.setData(data);
-    /* Fit only when the dataset actually changes (first load / TF switch).
-       Refitting on every live bar used to snap the viewport back mid-pan. */
-    if(!sameTf) tvChart.timeScale().fitContent();
+    /* setData() can reset the viewport. Restore the exact visible logical
+       range so zoom/pan survives live refreshes; remember per-TF zoom on
+       switches, and only fit on the very first load of a timeframe. */
+    if(!sameTf){
+      const saved=tfRanges[key];
+      if(saved && isFinite(saved.from) && isFinite(saved.to)){
+        try{ tvChart.timeScale().setVisibleLogicalRange(saved); }catch(e){}
+      }else{
+        tvChart.timeScale().fitContent();
+      }
+    }else if(visible){
+      try{ tvChart.timeScale().setVisibleLogicalRange(visible); }catch(e){}
+    }
   }
   loadIndicators(tf);
 }
