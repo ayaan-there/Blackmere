@@ -266,9 +266,9 @@ body{font-size:calc(13px*var(--fs))}
   justify-content:center;cursor:pointer;line-height:1}
 .ind-btn:hover{color:var(--text);background:var(--card-hover)}
 .ind-icon{width:14px;height:14px;display:block}
-.ind-panel{position:absolute;top:calc(100% + 4px);right:0;width:160px;padding:7px;z-index:55;
+.ind-panel{position:absolute;top:calc(100% + 4px);right:0;min-width:150px;max-width:calc(100vw - 8px);padding:7px;z-index:55;
   background:var(--elevated);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
-@media (max-width:600px){ .ind-panel{width:150px} }
+@media (max-width:600px){ .ind-panel{min-width:140px;max-width:calc(100vw - 8px)} }
 .ind-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:6px;
   font:500 10px/1.4 'JetBrains Mono',monospace;color:var(--text-2);cursor:pointer}
 .ind-row:hover{background:var(--subtle);color:var(--text)}
