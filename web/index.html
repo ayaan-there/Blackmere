@@ -829,6 +829,7 @@ function initChart(){
   });
   /* Touch: long-press pins the OHLC tooltip, double-tap resets the view. */
   const host=$('heroChart');
+  host.style.touchAction='none';
   let pressTimer=null, lastTap=0;
   host.addEventListener('touchstart',e=>{
     if(e.touches.length!==1) return;
