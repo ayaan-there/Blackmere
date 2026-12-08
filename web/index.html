@@ -363,7 +363,7 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .mobile-font span{min-width:38px;text-align:center;font:600 10px/1 'JetBrains Mono',monospace}
   .shell{display:flex;flex-direction:column;padding:8px;gap:8px}
   .left{width:100%;overflow:visible}
-  .hero{min-height:52vh;padding:10px}
+  .hero{min-height:52vh;padding:10px;overflow:visible}
   .hero-head{gap:6px}
   #spot{font-size:32px}
   .kpi{display:flex;justify-content:flex-start;gap:6px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
@@ -371,6 +371,7 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
   .siggrid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .chart{height:80px}
   #heroChart{touch-action:pan-y}
+  #heroChart canvas{touch-action:pan-y!important}
   #rightSheet{position:fixed;left:0;right:0;bottom:0;z-index:50;max-height:72vh;
     background:var(--bg);border-top:1px solid var(--border);border-radius:16px 16px 0 0;
     padding:6px 8px 10px;overflow-y:auto;transform:translateY(calc(100% - 44px));
