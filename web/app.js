@@ -444,9 +444,10 @@ function openTickFeed(){
 function renderKPI(){
   const r=snap.rows[snap.rows.length-1], idx=snap.index||{};
   if(!r){
-    const labels=['FUTURE','VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','MARKET','SIGNAL'];
+    const labels=['VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','MARKET','SIGNAL'];
     $('kpi').innerHTML=labels.map((l,i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v n">—</div></div>`).join('');
     $('spot').textContent='—'; $('chg').textContent='—'; $('chg').className='hero-chg';
+    if($('heroFut')) $('heroFut').textContent='—';
     if($('pivotNote')) $('pivotNote').innerHTML='Awaiting today\'s first real tick';
     return;
   }
@@ -456,7 +457,7 @@ function renderKPI(){
   const mkt=st&&st.state?(smap[st.state]||'MIXED'):(r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING');
   const strength=snap.structure&&snap.structure.single&&snap.structure.single.behaviour&&snap.structure.single.behaviour.strength_score||0;
   const cells=[
-    ['FUTURE',r.FUTURE?f0(r.FUTURE):'-'],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
+    ['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
     ['CALL OI',(r.CALL/1e6).toFixed(2)+'M'],['PUT OI',(r.PUT/1e6).toFixed(2)+'M'],
     ['FUT-VWAP',r.FUTVWAP?num(r.FUTVWAP):'<span class="n">-</span>'],
     ['MARKET',mkt,'txt '+(r.PCR>1?'bull':'bear')],
@@ -464,6 +465,7 @@ function renderKPI(){
   ];
   $('kpi').innerHTML=cells.map(([l,v,c],i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v ${c||''}">${v}</div></div>`).join('');
   $('spot').textContent=f0(idx.spot!=null?idx.spot:r.close);
+  if($('heroFut')) $('heroFut').textContent=r.FUTURE?f0(r.FUTURE):'—';
   $('chg').textContent=idx.chg!=null?`${idx.chg>=0?'+':''}${f2(idx.chg)}%`:'—';
   $('chg').className='hero-chg '+(idx.chg>=0?'':'r');
   const spot=idx.spot!=null?idx.spot:r.close;

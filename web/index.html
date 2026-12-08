@@ -81,6 +81,10 @@ button{font:inherit;color:inherit}
 .hero-value{display:flex;align-items:baseline;gap:10px;margin-top:2px}
 #spot{font-size:calc(28px*var(--fs));font-weight:700;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
 .hero-chg{font-family:'JetBrains Mono',monospace;font-size:calc(12px*var(--fs));font-weight:600;color:var(--green)}
+.hero-fut{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.hero-fut-label{font-size:calc(8px*var(--fs));font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3)}
+.hero-fut-value{font-family:'JetBrains Mono',monospace;font-size:calc(20px*var(--fs));font-weight:600;color:var(--text);line-height:1.1}
+@media (max-width:600px){ .hero-fut-value{font-size:18px} }
 .hero-pill,.struct-chips{flex:0 0 auto;display:flex;gap:8px;align-items:center}
 .hero-pill{font-family:'JetBrains Mono',monospace;font-size:calc(10px*var(--fs));font-weight:600;letter-spacing:.06em;
   padding:5px 10px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);color:var(--text-2)}
@@ -493,6 +497,10 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
       <div>
         <div class="hero-kicker">NIFTY 50</div>
         <div class="hero-value"><span id="spot">—</span> <span class="hero-chg" id="chg">—</span></div>
+      </div>
+      <div class="hero-fut" aria-label="Futures price">
+        <div class="hero-fut-label">FUTURE</div>
+        <div class="hero-fut-value" id="heroFut">—</div>
       </div>
     </div>
     <div class="hero-chart">
@@ -1035,9 +1043,10 @@ function openTickFeed(){
 function renderKPI(){
   const r=snap.rows[snap.rows.length-1], idx=snap.index||{};
   if(!r){
-    const labels=['FUTURE','VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','MARKET','SIGNAL'];
+    const labels=['VWAP','DIFF-VWAP','CALL OI','PUT OI','FUT-VWAP','MARKET','SIGNAL'];
     $('kpi').innerHTML=labels.map((l,i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v n">—</div></div>`).join('');
     $('spot').textContent='—'; $('chg').textContent='—'; $('chg').className='hero-chg';
+    if($('heroFut')) $('heroFut').textContent='—';
     if($('pivotNote')) $('pivotNote').innerHTML='Awaiting today\'s first real tick';
     return;
   }
@@ -1047,7 +1056,7 @@ function renderKPI(){
   const mkt=st&&st.state?(smap[st.state]||'MIXED'):(r.PCR>1?'LONG BUILD-UP':'LONG UNWINDING');
   const strength=snap.structure&&snap.structure.single&&snap.structure.single.behaviour&&snap.structure.single.behaviour.strength_score||0;
   const cells=[
-    ['FUTURE',r.FUTURE?f0(r.FUTURE):'-'],['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
+    ['VWAP',f0(r.VWAP)],['DIFF-VWAP',num(r.close-r.VWAP)],
     ['CALL OI',(r.CALL/1e6).toFixed(2)+'M'],['PUT OI',(r.PUT/1e6).toFixed(2)+'M'],
     ['FUT-VWAP',r.FUTVWAP?num(r.FUTVWAP):'<span class="n">-</span>'],
     ['MARKET',mkt,'txt '+(r.PCR>1?'bull':'bear')],
@@ -1055,6 +1064,7 @@ function renderKPI(){
   ];
   $('kpi').innerHTML=cells.map(([l,v,c],i)=>`<div class="k" data-recolor="kpi-${i}"><div class="l">${l}</div><div class="v ${c||''}">${v}</div></div>`).join('');
   $('spot').textContent=f0(idx.spot!=null?idx.spot:r.close);
+  if($('heroFut')) $('heroFut').textContent=r.FUTURE?f0(r.FUTURE):'—';
   $('chg').textContent=idx.chg!=null?`${idx.chg>=0?'+':''}${f2(idx.chg)}%`:'—';
   $('chg').className='hero-chg '+(idx.chg>=0?'':'r');
   const spot=idx.spot!=null?idx.spot:r.close;

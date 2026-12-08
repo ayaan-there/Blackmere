@@ -72,6 +72,10 @@ button{font:inherit;color:inherit}
 .hero-value{display:flex;align-items:baseline;gap:10px;margin-top:2px}
 #spot{font-size:calc(28px*var(--fs));font-weight:700;letter-spacing:-.03em;line-height:1.05;color:var(--text)}
 .hero-chg{font-family:'JetBrains Mono',monospace;font-size:calc(12px*var(--fs));font-weight:600;color:var(--green)}
+.hero-fut{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+.hero-fut-label{font-size:calc(8px*var(--fs));font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--text-3)}
+.hero-fut-value{font-family:'JetBrains Mono',monospace;font-size:calc(20px*var(--fs));font-weight:600;color:var(--text);line-height:1.1}
+@media (max-width:600px){ .hero-fut-value{font-size:18px} }
 .hero-pill,.struct-chips{flex:0 0 auto;display:flex;gap:8px;align-items:center}
 .hero-pill{font-family:'JetBrains Mono',monospace;font-size:calc(10px*var(--fs));font-weight:600;letter-spacing:.06em;
   padding:5px 10px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);color:var(--text-2)}
