@@ -259,15 +259,16 @@ body{font-size:calc(13px*var(--fs))}
 .fs-large .right table{min-width:420px}
 .fs-large .right td,.fs-large #flowLog td{height:auto;min-height:24px;padding:2px 3px}
 
-/* Chart indicator dropdown */
-.indicator-menu{position:absolute;top:0;right:0;z-index:40}
-.ind-btn{background:var(--subtle);border:1px solid var(--border);border-radius:8px;
-  color:var(--text-2);padding:4px 9px;font:600 9px/1.4 'JetBrains Mono',monospace;
-  letter-spacing:.06em;cursor:pointer}
+/* Chart indicator dropdown — now in navbar */
+.indicator-menu{position:relative;display:inline-flex;align-items:center;z-index:50}
+.ind-btn{background:var(--subtle);border:1px solid var(--border);border-radius:6px;
+  color:var(--text-2);width:22px;height:22px;display:flex;align-items:center;
+  justify-content:center;cursor:pointer;line-height:1}
 .ind-btn:hover{color:var(--text);background:var(--card-hover)}
-.ind-btn span{color:var(--blue);margin-left:4px}
-.ind-panel{position:absolute;top:26px;right:0;width:150px;padding:7px;z-index:45;
+.ind-icon{width:14px;height:14px;display:block}
+.ind-panel{position:absolute;top:calc(100% + 4px);right:0;width:160px;padding:7px;z-index:55;
   background:var(--elevated);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+@media (max-width:600px){ .ind-panel{width:150px} }
 .ind-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:6px;
   font:500 10px/1.4 'JetBrains Mono',monospace;color:var(--text-2);cursor:pointer}
 .ind-row:hover{background:var(--subtle);color:var(--text)}

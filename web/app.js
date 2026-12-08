@@ -610,8 +610,6 @@ document.querySelector('.tabs-mini').addEventListener('click',e=>{
 /* ---------- chart indicator dropdown ---------- */
 function saveIndState(){
   try{localStorage.setItem('axiom-indicators',JSON.stringify(indState));}catch(e){}
-  const n=(indState.vwap?1:0)+PIVOT_KEYS.filter(k=>indState.pivot[k]).length;
-  if($('indCount')) $('indCount').textContent=n;
 }
 function initIndicatorsUI(){
   PIVOT_KEYS.forEach(k=>{
@@ -620,7 +618,6 @@ function initIndicatorsUI(){
   });
   const v=document.querySelector('[data-ind="vwap"]');
   if(v) v.checked=!!indState.vwap;
-  saveIndState();
 }
 if($('indBtn')) $('indBtn').addEventListener('click',()=>{
   const p=$('indPanel'); if(!p) return;

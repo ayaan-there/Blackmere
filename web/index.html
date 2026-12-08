@@ -268,15 +268,16 @@ body{font-size:calc(13px*var(--fs))}
 .fs-large .right table{min-width:420px}
 .fs-large .right td,.fs-large #flowLog td{height:auto;min-height:24px;padding:2px 3px}
 
-/* Chart indicator dropdown */
-.indicator-menu{position:absolute;top:0;right:0;z-index:40}
-.ind-btn{background:var(--subtle);border:1px solid var(--border);border-radius:8px;
-  color:var(--text-2);padding:4px 9px;font:600 9px/1.4 'JetBrains Mono',monospace;
-  letter-spacing:.06em;cursor:pointer}
+/* Chart indicator dropdown — now in navbar */
+.indicator-menu{position:relative;display:inline-flex;align-items:center;z-index:50}
+.ind-btn{background:var(--subtle);border:1px solid var(--border);border-radius:6px;
+  color:var(--text-2);width:22px;height:22px;display:flex;align-items:center;
+  justify-content:center;cursor:pointer;line-height:1}
 .ind-btn:hover{color:var(--text);background:var(--card-hover)}
-.ind-btn span{color:var(--blue);margin-left:4px}
-.ind-panel{position:absolute;top:26px;right:0;width:150px;padding:7px;z-index:45;
+.ind-icon{width:14px;height:14px;display:block}
+.ind-panel{position:absolute;top:calc(100% + 4px);right:0;width:160px;padding:7px;z-index:55;
   background:var(--elevated);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow)}
+@media (max-width:600px){ .ind-panel{width:150px} }
 .ind-row{display:flex;align-items:center;gap:7px;padding:3px 4px;border-radius:6px;
   font:500 10px/1.4 'JetBrains Mono',monospace;color:var(--text-2);cursor:pointer}
 .ind-row:hover{background:var(--subtle);color:var(--text)}
@@ -459,6 +460,31 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
         <button id="fontUp" aria-label="Increase text size">+</button>
       </div>
       <span id="expiry" class="norm">EXPIRY 01 DEC 2026</span>
+      <div class="indicator-menu" id="indMenu">
+        <button class="ind-btn settings-btn" id="indBtn" aria-expanded="false" aria-label="Indicators" title="Indicators">
+          <svg class="ind-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M2 4h12M2 8h12M2 12h12" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+            <circle cx="6" cy="4" r="1.7" fill="var(--elevated)" stroke="currentColor" stroke-width="1.2"/>
+            <circle cx="11" cy="8" r="1.7" fill="var(--elevated)" stroke="currentColor" stroke-width="1.2"/>
+            <circle cx="5" cy="12" r="1.7" fill="var(--elevated)" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+        </button>
+        <div class="ind-panel" id="indPanel" hidden>
+          <label class="ind-row"><input type="checkbox" data-ind="vwap"><span>VWAP</span></label>
+          <div class="ind-group">
+            <button class="ind-group-label" id="pivotExpander" aria-expanded="false">PIVOT <span>▸</span></button>
+            <div class="ind-sub" id="pivotSub" hidden>
+              <label class="ind-row"><input type="checkbox" data-pivot="P"><span>P</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="R1"><span>R1</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="S1"><span>S1</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="R2"><span>R2</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="S2"><span>S2</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="R3"><span>R3</span></label>
+              <label class="ind-row"><input type="checkbox" data-pivot="S3"><span>S3</span></label>
+            </div>
+          </div>
+        </div>
+      </div>
       <button id="themeBtnTop" class="settings-btn" aria-label="Toggle light / dark" title="Toggle light / dark">☾</button>
       <button id="settingsBtn" class="settings-btn" aria-label="Settings" title="Settings">⚙</button>
     </div>
@@ -508,24 +534,6 @@ html[data-theme="light"]{--chart-bg:#FFFFFF;--pivot:#AF52DE}
     </div>
     <div class="hero-chart">
       <div class="hero-meta"><span id="ohlLine">HIGH — &nbsp; LOW — &nbsp; OPEN —</span></div>
-      <div class="indicator-menu" id="indMenu">
-        <button class="ind-btn" id="indBtn" aria-expanded="false">INDICATORS <span id="indCount">0</span> ▾</button>
-        <div class="ind-panel" id="indPanel" hidden>
-          <label class="ind-row"><input type="checkbox" data-ind="vwap"><span>VWAP</span></label>
-          <div class="ind-group">
-            <button class="ind-group-label" id="pivotExpander" aria-expanded="false">PIVOT <span>▸</span></button>
-            <div class="ind-sub" id="pivotSub" hidden>
-              <label class="ind-row"><input type="checkbox" data-pivot="P"><span>P</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="R1"><span>R1</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="S1"><span>S1</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="R2"><span>R2</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="S2"><span>S2</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="R3"><span>R3</span></label>
-              <label class="ind-row"><input type="checkbox" data-pivot="S3"><span>S3</span></label>
-            </div>
-          </div>
-        </div>
-      </div>
       <div id="heroChart" aria-label="NIFTY 50 candlestick chart"></div>
       <div class="axis" id="heroAxis"></div>
     </div>
@@ -1212,8 +1220,6 @@ document.querySelector('.tabs-mini').addEventListener('click',e=>{
 /* ---------- chart indicator dropdown ---------- */
 function saveIndState(){
   try{localStorage.setItem('axiom-indicators',JSON.stringify(indState));}catch(e){}
-  const n=(indState.vwap?1:0)+PIVOT_KEYS.filter(k=>indState.pivot[k]).length;
-  if($('indCount')) $('indCount').textContent=n;
 }
 function initIndicatorsUI(){
   PIVOT_KEYS.forEach(k=>{
@@ -1222,7 +1228,6 @@ function initIndicatorsUI(){
   });
   const v=document.querySelector('[data-ind="vwap"]');
   if(v) v.checked=!!indState.vwap;
-  saveIndState();
 }
 if($('indBtn')) $('indBtn').addEventListener('click',()=>{
   const p=$('indPanel'); if(!p) return;
