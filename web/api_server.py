@@ -32,6 +32,22 @@ _SNAP: dict[int, tuple[float, dict]] = {}
 _SNAP_TTL = 2
 _LOCK = threading.Lock()
 
+# In-process caches published by the writer threads (refresh.py). Serving
+# bootstrap/health from RAM instead of re-reading app_cache from Supabase on
+# every request is the biggest egress saver (free tier counts REST egress).
+_BOOTSTRAP_MEM: tuple[float, dict] | None = None
+_WRITER_MEM: dict | None = None
+
+
+def publish_bootstrap(payload: dict) -> None:
+    global _BOOTSTRAP_MEM
+    _BOOTSTRAP_MEM = (time.time(), payload)
+
+
+def publish_writer_status(status: dict) -> None:
+    global _WRITER_MEM
+    _WRITER_MEM = status
+
 
 def get_snapshot(tf: int) -> dict:
     now = time.time()
@@ -46,11 +62,18 @@ def get_snapshot(tf: int) -> dict:
 
 
 def bootstrap_payload():
+    global _BOOTSTRAP_MEM
+    if _BOOTSTRAP_MEM is not None:
+        ts, payload = _BOOTSTRAP_MEM
+        if time.time() - ts < 120 and payload.get("snapshot"):
+            return payload
     cached = STORE.get_cache("bootstrap")
     if cached and cached.get("snapshot"):
+        _BOOTSTRAP_MEM = (time.time(), cached)
         return cached
     payload = core.bootstrap_payload()
     STORE.set_cache("bootstrap", payload)
+    _BOOTSTRAP_MEM = (time.time(), payload)
     return payload
 
 
@@ -125,7 +148,9 @@ class Handler(SimpleHTTPRequestHandler):
     def _health_obj(self):
         last = tick_feed.latest()
         age = (time.time() - float(last["ts"])) if last.get("ts") else None
-        writer = STORE.get_cache("writer_status") or {}
+        writer = _WRITER_MEM
+        if not writer or (writer.get("ts") and time.time() - float(writer["ts"]) > 120):
+            writer = STORE.get_cache("writer_status") or writer or {}
         writer_age = (time.time() - float(writer["ts"])) if writer.get("ts") else None
         snap_age = (time.time() - float(writer["snap_ts"])) if writer.get("snap_ts") else None
         return {"ok": True, "market_open": core.market_open(),
@@ -191,10 +216,18 @@ class Handler(SimpleHTTPRequestHandler):
             tf_key = "1s" if tf == 1 else ("1m" if tf == 0 else str(tf if tf in core.TFS else 3))
             f = {"day": core.today_str(), "tf": tf_key}
             if tf == 1:
-                # 1s history exceeds the 1000-row REST page cap: read the
-                # newest pages and hand back the latest 3600 bars, ascending.
-                rows = fetch_all("price_bars", filters=f, order="ts.desc", max_rows=3600)
-                rows.reverse()
+                # Egress fix: serve from the in-process 1s mirror (full day)
+                # instead of re-downloading 3600 bars per request. Fall back
+                # to REST only before the mirror has seeded.
+                mirror = core.today_bars(1)
+                if mirror:
+                    rows = mirror[-3600:]
+                else:
+                    rows = fetch_all("price_bars", filters=f, order="ts.desc", max_rows=3600)
+                    rows.reverse()
+                    rows = [{"d": str(r.get("ts", ""))[:10], "t": str(r.get("ts", ""))[11:19],
+                             "ts": r.get("ts"), "o": r.get("o"), "h": r.get("h"),
+                             "l": r.get("l"), "c": r.get("c")} for r in rows]
             else:
                 rows = fetch_all("price_bars", filters=f, order="ts.asc")
             self._json({"tf": tf, "bars": rows})

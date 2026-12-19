@@ -116,8 +116,8 @@ def resample(df: pd.DataFrame, minutes: int) -> pd.DataFrame:
            .agg(agg).dropna(subset=["open", "high", "low", "close"]).reset_index())
     # Keep only NSE cash-market hours.
     t = out["timestamp"].dt.time
-    out = out[(t >= pd.Timestamp("09:15").time()) &
-              (t <= pd.Timestamp("15:30").time())].reset_index(drop=True)
+    out = out[(t >= pd.Timestamp("08:45").time()) &
+              (t <= pd.Timestamp("16:15").time())].reset_index(drop=True)
     return out
 
 
@@ -279,7 +279,7 @@ def fetch_today_1m_candles(day: str | None = None):
         day = day or _dt.now().strftime("%Y-%m-%d")
         payload = {"exchange": "NSE", "symboltoken": "99926000",
                    "symbolToken": "99926000", "interval": "ONE_MINUTE",
-                   "fromdate": f"{day} 09:15", "todate": f"{day} 15:30"}
+                   "fromdate": f"{day} 08:45", "todate": f"{day} 16:15"}
         r = obj.getCandleData(payload)
         data = (r.get("data") if isinstance(r, dict) else r) or []
         out = []
@@ -465,7 +465,7 @@ def fetch_index_vwap() -> float | None:
     from datetime import datetime, timezone, timedelta
     today = datetime.now(timezone(timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d")
     bars = [r for r in _BASE_CACHE[1]
-            if r.get("d") == today and "09:15" <= r["t"] <= "15:30"]
+            if r.get("d") == today and "08:45" <= r["t"] <= "16:15"]
     if not bars:
         return None
     vals = [(float(r["h"]) + float(r["l"]) + float(r["c"])) / 3 for r in bars]

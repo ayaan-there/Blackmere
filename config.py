@@ -24,7 +24,7 @@ EXCHANGE = "NSE"
 STRIKE_STEP = 50
 LOT_SIZE = 65
 EXPIRY_WEEKDAY = 1             # default: Tuesday (0=Mon,1=Tue,...)
-EXPIRY_OVERRIDE = "2026-11-23"  # is hafte Monday 23 Nov — khali karein to weekday use hoga
+EXPIRY_OVERRIDE = ""  # khali = weekday logic use hoga (old override 2026-11-23 stale tha)
 
 # ----------------------------------------------------------------- risk
 RISK_REWARD = 2.0

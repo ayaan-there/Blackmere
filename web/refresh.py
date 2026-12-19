@@ -5,6 +5,7 @@ import threading
 import time
 from datetime import datetime, timedelta, timezone
 
+import api_server
 import core
 import data_loader
 import index_feed
@@ -168,7 +169,7 @@ def _purge_tf_rows():
 def _backfill_1m():
     """When the service wakes after the open (Render spin-down), the tick
     feed only captures from wake time. Fill the gap with REAL Angel One
-    one-minute candles so charts start at 09:15, not at wake time."""
+    one-minute candles so charts start at 08:45, not at wake time."""
     global _BACKFILL_STATE
     if _BACKFILL_STATE or not core.market_open() or core.PREVIEW_DAY:
         return
@@ -177,7 +178,7 @@ def _backfill_1m():
         return
     _BACKFILL_STATE = "done"
     first = str(ones[0]["ts"])[11:16]
-    if first <= "09:16":
+    if first <= "08:46":
         return                                   # captured from the open
     try:
         candles = data_loader.fetch_today_1m_candles()
@@ -331,10 +332,13 @@ def _snapshot_loop():
             continue
         try:
             payload = core.bootstrap_payload()
+            api_server.publish_bootstrap(payload)
             STORE.set_cache("bootstrap", payload)
             now = time.time()
-            STORE.set_cache("writer_status", {"ts": now, "snap_ts": now,
-                "market_open": core.market_open(), "tick_age_s": _tick_age()})
+            status = {"ts": now, "snap_ts": now,
+                      "market_open": core.market_open(), "tick_age_s": _tick_age()}
+            api_server.publish_writer_status(status)
+            STORE.set_cache("writer_status", status)
         except Exception as exc:
             print(f"[refresh] snapshot failed: {type(exc).__name__}", flush=True)
 

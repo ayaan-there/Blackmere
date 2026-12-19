@@ -76,12 +76,12 @@ def market_open() -> bool:
     now = datetime.now(IST)
     if now.weekday() >= 5:
         return False
-    return 555 <= now.hour * 60 + now.minute <= 930
+    return 8 * 60 + 45 <= now.hour * 60 + now.minute <= 16 * 60 + 15
 
 
 def service_window_open() -> bool:
-    """08:30–16:00 IST on weekdays: 45m warm-up before the 09:15 open and
-    30m cool-down after the 15:30 close. Outside this, the free instance is
+    """08:00–16:45 IST on weekdays: 45m warm-up before the 08:45 open and
+    30m cool-down after the 16:15 close. Outside this, the free instance is
     allowed to sleep so monthly free hours are not exhausted."""
     if PREVIEW_DAY:
         return True
@@ -89,7 +89,7 @@ def service_window_open() -> bool:
     if now.weekday() >= 5:
         return False
     m = now.hour * 60 + now.minute
-    return 8 * 60 + 30 <= m <= 16 * 60
+    return 8 * 60 <= m <= 16 * 60 + 45
 
 
 def _cached(key: str, fn):
@@ -173,39 +173,61 @@ def _bars_for(tf: int) -> list:
                      order="ts.asc")
 
 
+_PREV_SESSION: tuple[str, dict | None] | None = None
+
+
 def previous_session() -> dict | None:
-    """Last trading day before today, from REAL stored 1m bars. Never hardcoded."""
-    rows = fetch_all("price_bars", filters={"tf": "1m"},
-                     columns="day,ts,o,h,l,c")
+    """Last trading day before today, from REAL stored 1m bars. Never hardcoded.
+    Egress fix: fetch only bars of the latest prior day (single filtered query,
+    cached per process-day) instead of every 1m bar ever stored."""
+    global _PREV_SESSION
     today = today_str()
-    days = sorted({str(r.get("day", ""))[:10] for r in rows
-                   if str(r.get("day", ""))[:10] and str(r.get("day", ""))[:10] < today})
+    if _PREV_SESSION is not None and _PREV_SESSION[0] == today:
+        return _PREV_SESSION[1]
+    result = None
     if PIVOT_DAY:
         day = PIVOT_DAY
-    elif days:
-        day = days[-1]
+        bars = fetch_all("price_bars", filters={"day": day, "tf": "1m"},
+                         columns="day,ts,o,h,l,c", order="ts.asc")
     else:
-        return None
-    bars = [r for r in rows if str(r.get("day", ""))[:10] == day]
-    if not bars:
-        return None
-    return {"day": day,
-            "high": max(float(b["h"]) for b in bars if b.get("h") is not None),
-            "low": min(float(b["l"]) for b in bars if b.get("l") is not None),
-            "close": float(bars[-1]["c"])}
+        # Latest stored day strictly before today: one row probe, then its bars.
+        probe = STORE.fetch("price_bars", filters={"tf": "1m", "day": f"lt.{today}"},
+                            columns="day", order="day.desc", limit=1)
+        if probe:
+            day = str(probe[0].get("day", ""))[:10]
+            bars = fetch_all("price_bars", filters={"day": day, "tf": "1m"},
+                             columns="day,ts,o,h,l,c", order="ts.asc")
+        else:
+            bars = []
+    if bars:
+        result = {"day": day,
+                  "high": max(float(b["h"]) for b in bars if b.get("h") is not None),
+                  "low": min(float(b["l"]) for b in bars if b.get("l") is not None),
+                  "close": float(bars[-1]["c"])}
+    _PREV_SESSION = (today, result)
+    return result
+
+
+_PIVOT_CACHE: tuple[str, dict | None] | None = None
 
 
 def pivot_levels() -> dict | None:
+    global _PIVOT_CACHE
+    today = today_str()
+    if _PIVOT_CACHE is not None and _PIVOT_CACHE[0] == today:
+        return _PIVOT_CACHE[1]
     s = previous_session()
-    if not s:
-        return None
-    h, l, c = s["high"], s["low"], s["close"]
-    p = (h + l + c) / 3
-    rng = h - l
-    return {"day": s["day"], "H": h, "L": l, "C": c,
-            "P": p, "R1": 2 * p - l, "S1": 2 * p - h,
-            "R2": p + rng, "S2": p - rng,
-            "R3": p + 2 * rng, "S3": p - 2 * rng}
+    result = None
+    if s:
+        h, l, c = s["high"], s["low"], s["close"]
+        p = (h + l + c) / 3
+        rng = h - l
+        result = {"day": s["day"], "H": h, "L": l, "C": c,
+                  "P": p, "R1": 2 * p - l, "S1": 2 * p - h,
+                  "R2": p + rng, "S2": p - rng,
+                  "R3": p + 2 * rng, "S3": p - 2 * rng}
+    _PIVOT_CACHE = (today, result)
+    return result
 
 
 def indicators(tf: int) -> dict:
@@ -278,6 +300,7 @@ def oi_samples() -> list:
 _ONES: list | None = None
 _ONES_DAY = ""
 _M1: list | None = None
+_M1_DAY = ""
 _M1_AT = 0.0
 _ROWS_TTL: dict[str, tuple[float, list]] = {}
 
@@ -356,19 +379,40 @@ def ones_day() -> str:
 
 
 def m1_bars() -> list:
-    global _M1, _M1_AT
-    if _M1 is not None and time.time() - _M1_AT < 10:
+    global _M1, _M1_AT, _M1_DAY
+    # Egress fix: closed 1m bars are immutable, so after the first full pull of
+    # the day we only fetch bars at/after the last seen ts (live minute mutates).
+    if _M1 is not None and _M1_DAY == today_str():
+        if time.time() - _M1_AT < 60:
+            return _M1
+        f = {"day": today_str(), "tf": "1m"}
+        if _M1:
+            f["ts"] = "gte." + str(_M1[-1]["ts"])
+        fresh = fetch_all("price_bars", filters=f, order="ts.asc")
+        if fresh:
+            idx = {str(b.get("ts")): i for i, b in enumerate(_M1)}
+            for b in fresh:
+                i = idx.get(str(b.get("ts")))
+                if i is None:
+                    _M1.append(b)
+                    idx[str(b.get("ts"))] = len(_M1) - 1
+                else:
+                    _M1[i] = b
+            _M1.sort(key=lambda b: str(b.get("ts", "")))
+        _M1_AT = time.time()
         return _M1
     _M1 = fetch_all("price_bars", filters={"day": today_str(), "tf": "1m"},
                     order="ts.asc")
+    _M1_DAY = today_str()
     _M1_AT = time.time()
     return _M1
 
 
 def invalidate_m1():
-    global _M1, _M1_AT
+    global _M1, _M1_AT, _M1_DAY
     _M1 = None
     _M1_AT = 0.0
+    _M1_DAY = ""
 
 
 def m1_series() -> list:
